@@ -1,0 +1,31 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-specific: the SDK path, written by Android Studio on first open
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+
+# Signed APKs. They go to the phone and into GitHub releases, not into the repository.
+dist/
+
+# Signing keys must never be committed
+*.jks
+*.keystore
+
+# A shortcut to the reference app on this machine
+*.lnk
+
+# Claude Code's per-machine settings
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db

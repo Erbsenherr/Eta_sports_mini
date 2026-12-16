@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Android 12 and later draw a splash screen of their own with the launcher
+        icon. It cannot carry text, so it stays blank and white: the logo would
+        otherwise appear twice, here and on the launch screen after it.
+    -->
+    <style name="Theme.EtaSports.Launch">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowSplashScreenBackground">@android:color/white</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_no_icon</item>
+    </style>
+</resources>

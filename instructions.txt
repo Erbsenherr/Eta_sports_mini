@@ -1,0 +1,1 @@
+also build a similar app logo design / start screen design as in the original eta app, but with a "sports_[mini]" subscript (not actually _[], but the same way it is in latex)

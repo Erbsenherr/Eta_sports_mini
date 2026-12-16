@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only carries the app to the first Compose frame: Compose paints everything after. -->
+    <style name="Theme.EtaSports" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/eta_window_background</item>
+    </style>
+
+    <!-- White whatever the device's mode, because the launch screen that follows is. -->
+    <style name="Theme.EtaSports.Launch">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

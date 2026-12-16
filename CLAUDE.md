@@ -1,0 +1,156 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+**Eta Sports mini** is a small Android training app for push-ups, pull-ups and plank.
+It reminds the user when to train, prescribes each day's sets from a progression plan,
+asks for a benchmark set every two weeks, judges progress from those benchmarks, and
+plots everything over time. The UI is in German.
+
+It copies the look and the stack of **Eta**, the user's productivity app at
+`D:\Privatumgebung\Programmieren\Erik_2` (`Erik_2.lnk` in this folder points there).
+Eta's `CLAUDE.md` and `.claude/rules/*.md` explain that stack in depth. Look there
+before reinventing something Eta already solved.
+
+`instructions.txt` holds the user's latest request; the original brief is summarized
+under *The training plan* below.
+
+## Build
+
+`JAVA_HOME` is not set globally on this machine:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "C:\Users\paul_\AppData\Local\Android\Sdk"
+```
+
+`local.properties` (`sdk.dir`) is untracked. Without it the build fails at
+configuration time with "SDK location not found".
+
+- Build: `.\gradlew.bat assembleDebug`
+- Unit tests: `.\gradlew.bat testDebugUnitTest`
+- Single test class: `.\gradlew.bat testDebugUnitTest --tests "*.TrainingPlanTest"`
+- Lint: `.\gradlew.bat lint`. It has no errors, only dependency-version warnings.
+  Findings are in `app/build/reports/lint-results-debug.sarif`.
+
+Gradle does not print the pass count. Results are in
+`app/build/test-results/testDebugUnitTest/*.xml`. Run `assembleRelease` before
+trusting a change: it compiles from scratch, while incremental builds can hide errors.
+
+**Nothing here has been seen running.** It is verified only by the compiler, the unit
+tests, `assembleRelease` and `lint`. **Do not install on, drive or otherwise touch the
+emulator or phone unless asked.** The user tests on them themselves.
+
+## Session end: APK, patch notes, push, release
+
+As in Eta, every session that changed code ends with these steps, without being asked:
+
+1. Make sure the tests, `assembleRelease` and `lint` are green.
+2. Build and sign the APK: `$stamp = .\tools\build-apk.ps1`. It builds the release with
+   `-PetaStamp=<stamp>` and signs it with the **debug keystore** into
+   `dist\eta-sports-release-<stamp>.apk`. Always build through the script: without the
+   stamp, the version and the file name disagree. The key must stay the same, because
+   Android only installs an update over an app signed with the same key.
+3. If the user can see a change, write `patchnotes/<stamp>.md`. Write it in German, for
+   the people using the app, with the sections *Neu*, *Geändert*, *Behoben* and
+   *Gut zu wissen* as they apply. It becomes the release text, which the app's update
+   page shows. Don't read old patch notes for context.
+4. Commit on `main` and push to `origin`
+   (`github.com/Erbsenherr/Eta_sports_mini`, public). `dist/` is ignored.
+5. Publish the release: `.\tools\publish-release.ps1 $stamp`. The tag is the stamp and
+   the APK is attached. This needs `gh`, signed in as `Erbsenherr`.
+
+## The update mechanism (copied from Eta's step 50)
+
+- The **build stamp** `yyyy-MM-dd-HHmm` is the `versionName`. The `versionCode` is
+  derived from it in `app/build.gradle.kts` (`versionCodeOf`).
+- `data/update/UpdateService` reads `releases/latest` of the public repository with no
+  sign-in. `domain/update/AppUpdate.isNewer` compares stamps as strings.
+- **The app looks, the browser fetches.** "Herunterladen" opens the APK's download URL
+  with `ACTION_VIEW`. **Never add `REQUEST_INSTALL_PACKAGES` or an in-app download**:
+  Play Protect flagged Eta as a dropper when it had both.
+- Nothing is fetched until the button on the settings page is pressed.
+
+## The training plan
+
+The rules live in `domain/plan/TrainingPlan.kt` (`prescribe`). The push-up plan is from
+the brief, and pull-ups and plank are built the same way:
+
+- 3–4 training days a week, with a rest day between them (`hasRestBetween`; with 4 days,
+  one pair may touch).
+- **Volumentag:** 5 sets at 65 % of the max (a 6th if it went easily), 1–2 min rest.
+- **Maximaltag:** 1 set near failure, then 2–3 sets at 50 %, shorter rest.
+- **Krafttag:** a harder variant chosen by the max, 4 × 6–10.
+- **Grease the Groove:** single easy sets at 50 % through the day.
+- **A test every 14 days** (`TEST_INTERVAL_DAYS`). The newest benchmark is the max that
+  every set size derives from.
+
+Exercise-specific choices that were not in the brief:
+
+- **Pull-ups** rest longer. Below 3 reps (`PULLUP_BEGINNER_MAX`) every day type uses
+  negatives instead.
+- **Plank** counts seconds. The values step by 5.
+- **The rotation follows what was trained, not the calendar.** Today's type is the
+  type of today's sets, or the one after the last trained day (`dayTypeFor`), so a
+  skipped day does not skip a type. The user can also pick the type by hand until the
+  first set is logged.
+- **A Maximaltag first set above the max becomes a benchmark** (`BenchmarkSource.MAX_DAY`).
+  It does not reset the two-week test clock; only `START` and `TEST` benchmarks do.
+- **Progress** comes from `domain/progress/Progress.kt` (`assess`). It fits a
+  least-squares trend to the last 6 tests and treats a change under 3 % as a plateau.
+  If the trend is rising, it projects the date the goal will be reached.
+
+## Architecture
+
+Package `com.example.etasports`, laid out like Eta:
+
+- `domain/` is pure Kotlin and holds everything worth unit-testing: the plan,
+  `dayOverview` (what a day holds), progress, the reminder schedule (`nextReminder`)
+  and the update comparison. Room entities (`Benchmark`, `SetEntry`) live in
+  `domain/model` with their annotations, as in Eta.
+- `data/local/SportsDatabase` uses Room 3, version 1, with schemas exported to
+  `app/schemas`. There is no session table: a day's training is its `SetEntry` rows.
+  Dates are stored as epoch days and moments as epoch milliseconds, so no converters
+  are needed. A schema change needs a migration; never fall back to destructive
+  migration.
+- `data/settings/SettingsStore` keeps the settings in SharedPreferences, because the
+  brightness has to be known before the first frame.
+- `di/AppContainer` wires everything by hand, with no DI framework. The clock comes
+  from the container.
+- `alarm/Reminders.kt` holds **one** alarm, always aimed at the next training or GtG
+  reminder. It is re-aimed on app start, boot, every settings change, every new
+  benchmark and every ring. The notification text is computed from the records at
+  ring time, through the same `dayOverview` the Heute tab uses.
+- `ui/` has one `AppViewModel` that feeds four tabs (Heute, Plan, Verlauf,
+  Einstellungen) and the onboarding, which runs until `Settings.onboarded`. Charts are
+  drawn on a hand-made `Canvas` (`ui/components/Charts.kt`).
+
+### Design system
+
+The design system is Compose **Foundation only, with no Material**. It uses Eta's "Eta"
+design (white or warm near-black, brand red `#E5322D`) in `ui/theme`, plus
+light/dark/follow-the-phone brightness. Components are ported from Eta's `ui/components`.
+
+The logo is η with LaTeX-style nested subscripts, `η_{sports_{mini}}`:
+
+- `SportsLogo` in `ui/root/LaunchScreen.kt` places the parts by baseline.
+  `GLYPH_BASELINE` is where the η stands in `eta_glyph.png`.
+- The launcher and notification icons are PNGs generated with PIL from the same glyph,
+  using Cambria for the text. If the logo changes, regenerate them rather than editing
+  them by hand.
+
+## Toolchain traps (inherited from Eta)
+
+- AGP 9 has built-in Kotlin, so there is no `kotlin-android` plugin.
+  `android.disallowKotlinSourceSets=false` is set for KSP.
+- Room 3 is `androidx.room3`, and its API differs from the Room 2 tutorials. Use
+  `@ColumnTypeConverter` and `@Relation(... arrays)`. A wrong import surfaces as
+  `[MissingType]`.
+- Computed properties on entities need `@get:Ignore`.
+- Core library desugaring is required, because kotlinx-datetime needs `java.time` on
+  minSdk 24.
+- Don't read composition state inside a `pointerInput` lambda.
+- A list of stateful cards needs `key(id)`.
+- A property that an `init` coroutine writes to must be declared above the `init`.

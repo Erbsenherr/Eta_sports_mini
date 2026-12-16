@@ -27,6 +27,12 @@ import com.example.etasports.ui.components.EtaText
 import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.format.WEEKDAY_SHORT
 import com.example.etasports.ui.format.amount
+import com.example.etasports.domain.plan.ANKLE_DEPTH_CM
+import com.example.etasports.domain.plan.PISTOL_LEVEL
+import com.example.etasports.domain.plan.SQUAT_LADDER
+import com.example.etasports.domain.plan.squatLevel
+import com.example.etasports.ui.format.amountIn
+import com.example.etasports.ui.format.goalText
 import com.example.etasports.ui.format.rest
 import com.example.etasports.ui.format.shortDate
 import com.example.etasports.ui.root.AppState
@@ -113,13 +119,24 @@ private fun ExercisePlanCard(state: AppState, exercise: Exercise) {
     val toTest = overview.daysToTest.getValue(exercise)
     EtaSurface(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
-            ExerciseTitle(exercise, trailing = "Ziel ${amount(exercise, state.settings.goalOf(exercise))}")
-            val band = overview.latest[exercise]?.takeIf { it.assistKg > 0 }
+            ExerciseTitle(exercise, trailing = "Ziel: " + goalText(exercise, state.settings.goalOf(exercise)))
+            val latest = overview.latest[exercise]
+            val band = latest?.takeIf { it.assistKg > 0 }
             EtaText(
-                "Aktuelles Maximum: ${amount(exercise, max)}" +
-                    if (band != null) " mit Band ${band.assistLabel} (ohne ≈ ${overview.pullupsWithoutBand})" else "",
+                when (exercise) {
+                    Exercise.SQUATS -> {
+                        val level = squatLevel(overview.context.squatLevel)
+                        "Stufe ${level.index + 1}: ${level.name} — ${amount(exercise, max)}" + if (level.perLeg) " je Bein" else ""
+                    }
+                    else -> "Aktuelles Maximum: ${amount(exercise, max)}" +
+                        (if (band != null) " mit Band ${band.assistLabel} (ohne ≈ ${overview.pullupsWithoutBand})" else "") +
+                        (latest?.takeIf { it.rightValue >= 0 }?.let { " (links ${it.value}, rechts ${it.rightValue})" } ?: "")
+                },
                 style = EtaTheme.typography.bodyStrong,
             )
+            if (exercise in state.settings.maintain) {
+                EtaText("Ziel erreicht — Niveau halten", style = EtaTheme.typography.caption, color = EtaTheme.colors.success)
+            }
             EtaText(
                 when {
                     toTest <= 0 -> "Test fällig"
@@ -132,6 +149,7 @@ private fun ExercisePlanCard(state: AppState, exercise: Exercise) {
             (DayType.ROTATION + DayType.GTG).forEach { type ->
                 PrescriptionLine(overview.prescription(exercise, type))
             }
+            if (exercise == Exercise.SQUATS) SquatLadder(state)
             val disabled = state.settings.disabledVariations
             if (exercise == Exercise.PULLUPS) {
                 Rotation(
@@ -145,6 +163,45 @@ private fun ExercisePlanCard(state: AppState, exercise: Exercise) {
                 title = "Ergänzungen im Wechsel",
                 names = enabledVariations(exercise, VariationKind.ACCESSORY, disabled).map { "${it.name} — ${it.focus}" },
                 next = overview.accessory(exercise, DayType.VOLUME)?.let { "${it.variant} — ${it.focus}" },
+            )
+        }
+    }
+}
+
+/**
+ * The way to the pistol: every stage, what earns the next one, the current
+ * stage marked. Stages that go deep on one leg say so while the ankle limits.
+ */
+@Composable
+private fun SquatLadder(state: AppState) {
+    val ctx = state.overview.context
+    val stiff = ctx.ankleCm in 0 until ANKLE_DEPTH_CM
+    Column {
+        EtaText("Der Weg zur Pistol", style = EtaTheme.typography.label, color = EtaTheme.colors.accent)
+        SQUAT_LADDER.forEach { level ->
+            val current = level.index == ctx.squatLevel
+            val done = level.index < ctx.squatLevel
+            val goal = when {
+                level.index == PISTOL_LEVEL -> "Ziel"
+                level.perLeg -> "weiter ab ${level.advanceAt} je Bein"
+                else -> "weiter ab ${level.advanceAt}"
+            }
+            EtaText(
+                (if (current) "▸ " else if (done) "✓ " else "   ") + "${level.index + 1}. ${level.name} · $goal",
+                style = if (current) EtaTheme.typography.bodyStrong else EtaTheme.typography.body,
+                color = when {
+                    current -> EtaTheme.colors.textPrimary
+                    done -> EtaTheme.colors.success
+                    else -> EtaTheme.colors.textSecondary
+                },
+            )
+        }
+        if (stiff) {
+            EtaText(
+                "Dein Sprunggelenk schafft ${ctx.ankleCm} cm an der Wand; unter $ANKLE_DEPTH_CM cm begrenzt es die tiefe Hocke " +
+                    "auf einem Bein. Bis dahin: Ferse erhöht. Die tägliche Mobilisation arbeitet daran.",
+                style = EtaTheme.typography.caption,
+                color = EtaTheme.colors.warning,
             )
         }
     }
@@ -213,11 +270,15 @@ private fun PrescriptionLine(p: Prescription) {
     val sets = p.sets
     val text = if (sets.size > 1 && sets.first().nearFailure) {
         val rest = sets.drop(1)
-        "1 × max (~${amount(p.exercise, sets.first().target)}), dann ${rest.size} × ${amount(p.exercise, rest.first().target)}"
+        "1 × max (~${amountIn(p.measure, sets.first().target)}), dann ${rest.size} × ${amountIn(p.measure, rest.first().target)}"
     } else if (p.dayType == DayType.GTG) {
-        "Je ${amount(p.exercise, sets.first().target)}, über den Tag verteilt"
+        "Je ${amountIn(p.measure, sets.first().target)}, über den Tag verteilt"
     } else {
-        "${sets.size} × ${amount(p.exercise, sets.first().target)}"
+        // A set on one side only ("nur links") is counted apart.
+        val extra = sets.count { it.label != null }
+        "${sets.size - extra} × ${amountIn(p.measure, sets.first().target)}" +
+            (if (p.perSide) (if (p.exercise == Exercise.SQUATS) " je Bein" else " je Seite") else "") +
+            sets.firstOrNull { it.label != null }?.let { " + 1 × ${it.label}" }.orEmpty()
     }
     Column {
         EtaText(p.dayType.label, style = EtaTheme.typography.label, color = EtaTheme.colors.accent)

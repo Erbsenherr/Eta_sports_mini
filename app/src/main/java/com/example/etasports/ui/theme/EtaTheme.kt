@@ -64,6 +64,8 @@ fun colorOf(exercise: Exercise): Color = when (exercise) {
     Exercise.PUSHUPS -> EtaTheme.colors.pushups
     Exercise.PULLUPS -> EtaTheme.colors.pullups
     Exercise.PLANK -> EtaTheme.colors.plank
+    Exercise.SQUATS -> EtaTheme.colors.squats
+    Exercise.ANKLE -> EtaTheme.colors.ankle
 }
 
 /** Corner radii: the "Eta" design's, rounder than Eta's legacy look. */

@@ -1,5 +1,6 @@
 package com.example.etasports.alarm
 
+import com.example.etasports.ui.format.amountIn
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
@@ -107,7 +108,7 @@ class ReminderScheduler(
             ReminderKind.GTG -> {
                 val sets = listOf(Exercise.PUSHUPS, Exercise.PULLUPS).joinToString(" · ") { exercise ->
                     val set = overview.prescription(exercise, DayType.GTG)
-                    "${set.sets.first().target} ${set.variant}"
+                    "${amountIn(set.measure, set.sets.first().target)} ${set.variant}"
                 }
                 show(
                     channel = CHANNEL_GTG,

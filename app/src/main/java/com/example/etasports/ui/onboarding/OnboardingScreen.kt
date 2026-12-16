@@ -24,7 +24,9 @@ import com.example.etasports.domain.plan.BandSetup
 import com.example.etasports.domain.plan.bandSetups
 import com.example.etasports.domain.settings.Settings
 import com.example.etasports.ui.components.AmountStepper
-import com.example.etasports.ui.components.BandPicker
+import com.example.etasports.ui.components.BenchmarkFields
+import com.example.etasports.ui.components.testedBySide
+import com.example.etasports.domain.plan.BenchmarkInput
 import com.example.etasports.ui.components.EtaButton
 import com.example.etasports.ui.components.EtaButtonStyle
 import com.example.etasports.ui.components.EtaProgressBar
@@ -50,12 +52,18 @@ private const val PAGES = 5
 @Composable
 fun OnboardingScreen(
     initial: Settings,
-    onFinish: (starts: Map<Exercise, Int>, pullupBand: BandSetup, settings: Settings) -> Unit,
+    onFinish: (starts: Map<Exercise, BenchmarkInput>, settings: Settings) -> Unit,
 ) {
     var page by remember { mutableIntStateOf(0) }
     var settings by remember { mutableStateOf(initial) }
-    var pullupBand by remember { mutableStateOf(BandSetup.NONE) }
-    val starts = remember { mutableStateMapOf<Exercise, Int>().apply { Exercise.entries.forEach { put(it, it.defaultStart) } } }
+    val starts = remember {
+        mutableStateMapOf<Exercise, BenchmarkInput>().apply {
+            Exercise.entries.forEach { e ->
+                val start = e.defaultStart
+                put(e, BenchmarkInput(start, right = if (testedBySide(e, 0)) start else -1))
+            }
+        }
+    }
 
     EtaScreen {
         Column(Modifier.fillMaxSize()) {
@@ -91,12 +99,7 @@ fun OnboardingScreen(
                         )
                         BandFields(settings, onChange = { settings = it })
                     }
-                    2 -> Starts(
-                        starts = starts,
-                        setups = bandSetups(settings.bands),
-                        pullupBand = pullupBand,
-                        onBand = { pullupBand = it },
-                    )
+                    2 -> Starts(starts = starts, setups = bandSetups(settings.bands))
                     3 -> {
                         Title("Wann trainierst du?")
                         TrainingDayFields(settings, onChange = { settings = it })
@@ -108,7 +111,10 @@ fun OnboardingScreen(
                         Exercise.entries.forEach { exercise ->
                             EtaSurface(Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
-                                    ExerciseTitle(exercise)
+                                    ExerciseTitle(
+                                        exercise,
+                                        trailing = exercise.goalLabel.takeIf { it != exercise.label },
+                                    )
                                     AmountStepper(exercise, settings.goalOf(exercise), onChange = { value ->
                                         settings = settings.copy(goals = settings.goals + (exercise to value))
                                     })
@@ -136,8 +142,11 @@ fun OnboardingScreen(
                 } else {
                     EtaButton("Los geht's", onClick = {
                         // A band that was removed again since it was picked is no band.
-                        val band = pullupBand.takeIf { it in bandSetups(settings.bands) } ?: BandSetup.NONE
-                        onFinish(starts.toMap(), band, settings)
+                        val setups = bandSetups(settings.bands)
+                        onFinish(
+                            starts.mapValues { (_, input) -> if (input.band in setups) input else input.copy(band = BandSetup.NONE) },
+                            settings,
+                        )
                     })
                 }
             }
@@ -153,7 +162,7 @@ private fun Welcome() {
     ) {
         SportsLogo(glyphHeight = 96.dp)
     }
-    Title("Mehr Liegestütze, Klimmzüge und Plank")
+    Title("Liegestütze, Klimmzüge, Plank — und der Weg zur Pistol Squat")
     Hint(
         "3–4 Trainingstage pro Woche, mit einem Ruhetag dazwischen. Die Tage wechseln sich ab:",
     )
@@ -162,14 +171,16 @@ private fun Welcome() {
     PlanLine("Krafttag", "Eine schwerere Variante, 4 Sätze mit 6–10 Wiederholungen.")
     PlanLine("Grease the Groove", "Über den Tag verteilt lockere Sätze mit etwa 50 %, nie bis zur Erschöpfung.")
     Hint("Alle 2 Wochen fragt die App nach einem Testsatz und passt die Satzgrößen an.")
+    Hint(
+        "Squats steigen über eine Leiter von Stufen bis zur Pistol Squat. Weil die oft am Sprunggelenk scheitert, " +
+            "gehört eine Mobilisation mit eigenem Test dazu, dem Knie-zur-Wand-Test, links und rechts getrennt.",
+    )
 }
 
 @Composable
 private fun Starts(
-    starts: MutableMap<Exercise, Int>,
+    starts: MutableMap<Exercise, BenchmarkInput>,
     setups: List<BandSetup>,
-    pullupBand: BandSetup,
-    onBand: (BandSetup) -> Unit,
 ) {
     Title("Dein Startwert")
     Hint("Mach jetzt von jeder Übung einen Testsatz — oder schätze, wenn du gerade nicht kannst. Der erste richtige Test kommt dann in zwei Wochen.")
@@ -182,10 +193,7 @@ private fun Starts(
                     style = EtaTheme.typography.caption,
                     color = EtaTheme.colors.textSecondary,
                 )
-                if (exercise == Exercise.PULLUPS) {
-                    BandPicker(setups, pullupBand, onSelect = onBand)
-                }
-                AmountStepper(exercise, starts.getValue(exercise), onChange = { starts[exercise] = it })
+                BenchmarkFields(exercise, starts.getValue(exercise), onChange = { starts[exercise] = it }, setups = setups)
             }
         }
     }

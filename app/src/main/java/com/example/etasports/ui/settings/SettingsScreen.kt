@@ -75,10 +75,17 @@ fun SettingsScreen(
         }
         Card("Ziele") {
             Exercise.entries.forEach { exercise ->
-                ExerciseTitle(exercise)
+                ExerciseTitle(exercise, trailing = exercise.goalLabel.takeIf { it != exercise.label })
                 AmountStepper(exercise, settings.goalOf(exercise), onChange = { value ->
                     onChange { it.copy(goals = it.goals + (exercise to value)) }
                 })
+                ToggleRow(
+                    label = "Niveau halten (weniger Sätze, Test alle 4 Wochen)",
+                    checked = exercise in settings.maintain,
+                    onToggle = { on ->
+                        onChange { it.copy(maintain = if (on) it.maintain + exercise else it.maintain - exercise) }
+                    },
+                )
             }
         }
         Card("Design") {

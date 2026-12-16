@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.SetEntry
-import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.BenchmarkInput
 import com.example.etasports.domain.plan.Prescription
 import com.example.etasports.domain.plan.bandSetups
 import com.example.etasports.ui.components.AmountStepper
@@ -55,7 +55,7 @@ class TodayActions(
     val chooseType: (DayType?) -> Unit,
     val logSet: (prescription: Prescription, setIndex: Int, target: Int, actual: Int) -> Unit,
     val undoSet: (id: String) -> Unit,
-    val addBenchmark: (Exercise, Int, BandSetup) -> Unit,
+    val addBenchmark: (Exercise, BenchmarkInput) -> Unit,
 )
 
 /**
@@ -123,15 +123,13 @@ fun TodayScreen(state: AppState, actions: TodayActions, modifier: Modifier = Mod
     }
 
     testing?.let { exercise ->
-        val latest = overview.latest[exercise]
         BenchmarkDialog(
             exercise = exercise,
-            initial = overview.maxes.getValue(exercise),
+            initial = overview.testInput(exercise),
             setups = bandSetups(state.settings.bands),
-            initialBand = latest?.let { BandSetup(it.assistLabel, it.assistKg) } ?: BandSetup.NONE,
             onDismiss = { testing = null },
-            onSave = { value, band ->
-                actions.addBenchmark(exercise, value, band)
+            onSave = { input ->
+                actions.addBenchmark(exercise, input)
                 testing = null
             },
         )
@@ -144,7 +142,7 @@ private fun TestsDueCard(due: List<Exercise>, onTest: (Exercise) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
             EtaText("Benchmark fällig", style = EtaTheme.typography.heading, color = EtaTheme.colors.accent)
             EtaText(
-                "Zwei Wochen sind um. Ein Testsatz zeigt, wo du stehst, und setzt die Satzgrößen neu — am besten ausgeruht, vor dem Training.",
+                "Zeit für einen Test. Er zeigt, wo du stehst, und setzt die Satzgrößen neu — am besten ausgeruht, vor dem Training.",
                 style = EtaTheme.typography.body,
                 color = EtaTheme.colors.textSecondary,
             )
@@ -243,6 +241,7 @@ private fun SetBlock(prescription: Prescription, logged: List<SetEntry>, actions
                     index = index,
                     target = target,
                     nearFailure = planned?.nearFailure == true,
+                    label = planned?.label,
                     done = byIndex[index],
                     onDone = { actual ->
                         actions.logSet(prescription, index, target, actual)
@@ -262,6 +261,7 @@ private fun SetRow(
     index: Int,
     target: Int,
     nearFailure: Boolean,
+    label: String?,
     done: SetEntry?,
     onDone: (Int) -> Unit,
     onUndo: (String) -> Unit,
@@ -271,7 +271,9 @@ private fun SetRow(
     Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             EtaText(
-                "Satz ${index + 1}" + if (nearFailure) " · bis kurz vor Versagen" else "",
+                "Satz ${index + 1}" +
+                    (if (nearFailure) " · bis kurz vor Versagen" else "") +
+                    (label?.let { " · $it" } ?: ""),
                 style = EtaTheme.typography.label,
                 color = if (nearFailure) EtaTheme.colors.accent else EtaTheme.colors.textSecondary,
                 modifier = Modifier.weight(1f),
@@ -286,7 +288,7 @@ private fun SetRow(
                 EtaLink("Rückgängig", onClick = { onUndo(done.id) })
             } else {
                 EtaText(
-                    "Ziel ${amountIn(measure, target)}",
+                    "Ziel ${amountIn(measure, target)}" + perSideSuffix(prescription, label),
                     style = EtaTheme.typography.caption,
                     color = EtaTheme.colors.textMuted,
                 )
@@ -305,6 +307,13 @@ private fun SetRow(
             }
         }
     }
+}
+
+/** " je Bein" / " je Seite" after a target done on both, none for a set on one side only. */
+private fun perSideSuffix(prescription: Prescription, label: String?): String = when {
+    !prescription.perSide || label != null -> ""
+    prescription.exercise == Exercise.SQUATS -> " je Bein"
+    else -> " je Seite"
 }
 
 /** "Pause 1:23", counting down after a set; nothing once it ran out. */
@@ -355,7 +364,7 @@ private fun GtgCard(state: AppState, actions: TodayActions) {
                         )
                     }
                     EtaButton(
-                        "+ ${amountIn(prescription.measure, target)}",
+                        "+ ${amountIn(prescription.measure, target)}" + perSideSuffix(prescription, null),
                         style = EtaButtonStyle.Secondary,
                         onClick = { actions.logSet(prescription, -1, target, target) },
                     )

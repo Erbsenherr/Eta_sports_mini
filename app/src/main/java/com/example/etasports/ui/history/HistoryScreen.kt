@@ -19,9 +19,15 @@ import androidx.compose.ui.Modifier
 import com.example.etasports.domain.model.Benchmark
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
-import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.BenchmarkInput
+import com.example.etasports.domain.plan.squatLevel
+import com.example.etasports.domain.model.Measure
+import com.example.etasports.domain.model.weakerSide
+import com.example.etasports.domain.progress.progressValue
+import com.example.etasports.ui.format.goalText
+import com.example.etasports.ui.format.progressDelta
+import com.example.etasports.ui.format.progressText
 import com.example.etasports.domain.plan.bandSetups
-import com.example.etasports.domain.plan.unassistedEquivalent
 import com.example.etasports.domain.progress.Point
 import com.example.etasports.domain.progress.Verdict
 import com.example.etasports.domain.progress.assess
@@ -38,13 +44,11 @@ import com.example.etasports.ui.components.EtaText
 import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.components.LineChart
 import com.example.etasports.ui.format.amount
-import com.example.etasports.ui.format.approxAmount
 import com.example.etasports.ui.format.longDate
 import com.example.etasports.ui.format.shortDate
 import com.example.etasports.ui.root.AppState
 import com.example.etasports.ui.theme.EtaTheme
 import com.example.etasports.ui.theme.colorOf
-import kotlin.math.abs
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 
@@ -58,7 +62,7 @@ private const val VOLUME_WEEKS = 8
 @Composable
 fun HistoryScreen(
     state: AppState,
-    onAddBenchmark: (Exercise, Int, BandSetup) -> Unit,
+    onAddBenchmark: (Exercise, BenchmarkInput) -> Unit,
     onDeleteBenchmark: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,15 +89,13 @@ fun HistoryScreen(
     }
 
     testing?.let { exercise ->
-        val latest = state.overview.latest[exercise]
         BenchmarkDialog(
             exercise = exercise,
-            initial = state.overview.maxes.getValue(exercise),
+            initial = state.overview.testInput(exercise),
             setups = bandSetups(state.settings.bands),
-            initialBand = latest?.let { BandSetup(it.assistLabel, it.assistKg) } ?: BandSetup.NONE,
             onDismiss = { testing = null },
-            onSave = { value, band ->
-                onAddBenchmark(exercise, value, band)
+            onSave = { input ->
+                onAddBenchmark(exercise, input)
                 testing = null
             },
         )
@@ -125,19 +127,18 @@ private fun ExerciseHistory(
     // Pull-ups on a band count as their equivalent without one, so tests on
     // different bands lie on one line. Without bands this is the plain value.
     val usesBands = exercise == Exercise.PULLUPS && benchmarks.any { it.assistKg > 0 }
-    fun valueOf(b: Benchmark): Double =
-        if (usesBands) unassistedEquivalent(b.value, b.assistKg, bw) else b.value.toDouble()
+    fun valueOf(b: Benchmark): Double = progressValue(b, bw)
     val assessment = assess(benchmarks.map { Point(it.epochDay, valueOf(it)) }, goal)
     var showAll by remember { mutableStateOf(false) }
 
     EtaSurface(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.md)) {
-            ExerciseTitle(exercise, trailing = "Ziel ${amount(exercise, goal)}")
+            ExerciseTitle(exercise, trailing = "Ziel: " + goalText(exercise, goal))
 
             if (assessment != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EtaText(
-                        approxAmount(exercise, assessment.latest) + if (usesBands) " ohne Band" else "",
+                        progressText(exercise, assessment.latest) + if (usesBands) " ohne Band" else "",
                         style = EtaTheme.typography.title,
                         modifier = Modifier.weight(1f),
                     )
@@ -153,8 +154,9 @@ private fun ExerciseHistory(
                     )
                 }
                 val facts = buildList {
-                    assessment.delta?.let { add((if (it >= 0) "+" else "−") + approxAmount(exercise, abs(it)) + " zum letzten Test") }
-                    assessment.sinceStartPercent?.let { add((if (it >= 0) "+" else "") + "$it % seit dem Start") }
+                    assessment.delta?.let { add(progressDelta(exercise, it, assessment.latest) + " zum letzten Test") }
+                    // A percentage of a score that starts below zero means nothing.
+                    assessment.sinceStartPercent?.takeIf { exercise != Exercise.SQUATS }?.let { add((if (it >= 0) "+" else "") + "$it % seit dem Start") }
                     assessment.perWeek?.let { add("Trend " + (if (it >= 0) "+" else "") + "%.1f".format(it) + " pro Woche") }
                 }
                 if (facts.isNotEmpty()) {
@@ -175,7 +177,11 @@ private fun ExerciseHistory(
                 points = benchmarks.map { ChartPoint(it.epochDay, valueOf(it).toFloat()) },
                 color = colorOf(exercise),
                 goal = goal,
-                unit = if (exercise == Exercise.PLANK) " s" else "",
+                unit = when (exercise.measure) {
+                    Measure.SECONDS -> " s"
+                    Measure.CM -> " cm"
+                    Measure.REPS -> ""
+                },
             )
 
             if (usesBands) {
@@ -187,8 +193,31 @@ private fun ExerciseHistory(
                 )
             }
 
-            EtaText("Trainiert pro Woche", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
-            BarChart(bars = weeklyVolume(state, exercise), color = colorOf(exercise))
+            if (exercise == Exercise.SQUATS) {
+                EtaText(
+                    "Unter null: die Stufen vor der Pistol, je Stufe eins (−1 ist die Stufe direkt davor). " +
+                        "Ab null: Pistol Squats auf dem schwächeren Bein.",
+                    style = EtaTheme.typography.caption,
+                    color = EtaTheme.colors.textMuted,
+                )
+            }
+            if (exercise.perSide) {
+                state.overview.latest[exercise]
+                    ?.weakerSide()
+                    ?.let { side ->
+                        EtaText(
+                            "Die ${side.label}e Seite ist schwächer — sie zählt für den Fortschritt und bekommt im Training mehr.",
+                            style = EtaTheme.typography.caption,
+                            color = EtaTheme.colors.textMuted,
+                        )
+                    }
+            }
+
+            // The ankle's training mixes reps and seconds, so a weekly total says nothing.
+            if (exercise != Exercise.ANKLE) {
+                EtaText("Trainiert pro Woche", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+                BarChart(bars = weeklyVolume(state, exercise), color = colorOf(exercise))
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EtaButton("Test eintragen", onClick = onTest, style = EtaButtonStyle.Secondary)
@@ -230,6 +259,13 @@ private fun weeklyVolume(state: AppState, exercise: Exercise): List<ChartBar> {
     }
 }
 
-/** "7 Wdh. mit Band Rot" */
-private fun describe(b: Benchmark): String =
-    amount(b.exercise, b.value) + if (b.assistKg > 0) " mit Band ${b.assistLabel}" else ""
+/** "7 Wdh. mit Band Rot", "Split Squats: links 8, rechts 10 Wdh." */
+private fun describe(b: Benchmark): String {
+    val values = if (b.rightValue >= 0) {
+        "links ${b.value}, rechts " + amount(b.exercise, b.rightValue)
+    } else {
+        amount(b.exercise, b.value)
+    }
+    val stage = if (b.exercise == Exercise.SQUATS) squatLevel(b.level).name + ": " else ""
+    return stage + values + if (b.assistKg > 0) " mit Band ${b.assistLabel}" else ""
+}

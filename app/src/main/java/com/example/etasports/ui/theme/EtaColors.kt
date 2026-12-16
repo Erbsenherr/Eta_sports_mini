@@ -32,6 +32,8 @@ data class EtaColors(
     val pushups: Color,
     val pullups: Color,
     val plank: Color,
+    val squats: Color,
+    val ankle: Color,
     val isDark: Boolean,
 )
 
@@ -57,6 +59,8 @@ val EtaRedColors = EtaColors(
     pushups = EtaBrandRed,
     pullups = Color(0xFF3F51B5),
     plank = Color(0xFF0891B2),
+    squats = Color(0xFF16A34A),
+    ankle = Color(0xFFD97706),
     isDark = false,
 )
 
@@ -79,5 +83,7 @@ val EtaRedDarkColors = EtaColors(
     pushups = Color(0xFFEB4640),
     pullups = Color(0xFF8C9EFF),
     plank = Color(0xFF22D3EE),
+    squats = Color(0xFF4ADE80),
+    ankle = Color(0xFFFBBF24),
     isDark = true,
 )

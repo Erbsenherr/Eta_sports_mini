@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room3.Room
 import com.example.etasports.alarm.ReminderScheduler
 import com.example.etasports.data.local.MIGRATION_1_2
+import com.example.etasports.data.local.MIGRATION_2_3
 import com.example.etasports.data.local.SportsDatabase
 import com.example.etasports.data.repository.TrainingRepository
 import com.example.etasports.data.settings.SettingsStore
@@ -22,7 +23,7 @@ class AppContainer(
 
     private val database: SportsDatabase = Room
         .databaseBuilder(appContext, SportsDatabase::class.java, SportsDatabase.NAME)
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()
 
     val settingsStore = SettingsStore(appContext)

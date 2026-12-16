@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.etasports.di.AppContainer
 import com.example.etasports.ui.components.EtaScreen
+import com.example.etasports.ui.components.GoalReachedDialog
 import com.example.etasports.ui.components.EtaTabBar
 import com.example.etasports.ui.components.EtaTabItem
 import com.example.etasports.ui.history.HistoryScreen
@@ -70,13 +71,23 @@ fun EtaSportsApp(container: AppContainer) {
     if (!current.settings.onboarded) {
         OnboardingScreen(
             initial = current.settings,
-            onFinish = { starts, band, settings -> viewModel.finishOnboarding(starts, band, settings) },
+            onFinish = { starts, settings -> viewModel.finishOnboarding(starts, settings) },
         )
         return
     }
 
     NotificationPermission()
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+
+    current.overview.toCelebrate.firstOrNull()?.let { exercise ->
+        GoalReachedDialog(
+            exercise = exercise,
+            goal = current.settings.goalOf(exercise),
+            onKeep = { viewModel.keepLevel(exercise) },
+            onNewGoal = { goal -> viewModel.setNewGoal(exercise, goal) },
+            onDismiss = { viewModel.acknowledgeGoal(exercise) },
+        )
+    }
 
     EtaScreen(bottomInset = false) {
         Column {

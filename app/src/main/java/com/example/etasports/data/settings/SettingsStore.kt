@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.plan.Band
+import com.example.etasports.domain.plan.Variations
 import com.example.etasports.domain.settings.Brightness
 import com.example.etasports.domain.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,9 +54,18 @@ class SettingsStore(context: Context) {
                 ?.split(',')
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
+                ?.plus(newlyOffByDefault())
                 ?: defaults.disabledVariations,
             bands = prefs.getString(BANDS, null)?.let(::decodeBands) ?: defaults.bands,
             bodyWeightKg = prefs.getInt(BODY_WEIGHT, defaults.bodyWeightKg),
+            maintain = prefs.getString(MAINTAIN, null)
+                ?.split(',')
+                ?.mapNotNull { name -> Exercise.entries.firstOrNull { it.name == name } }
+                ?.toSet()
+                ?: defaults.maintain,
+            celebrated = Exercise.entries
+                .mapNotNull { e -> prefs.getInt(CELEBRATED + e.name, -1).takeIf { it >= 0 }?.let { e to it } }
+                .toMap(),
         )
     }
 
@@ -75,7 +85,21 @@ class SettingsStore(context: Context) {
             putString(DISABLED, settings.disabledVariations.sorted().joinToString(","))
             putString(BANDS, encodeBands(settings.bands))
             putInt(BODY_WEIGHT, settings.bodyWeightKg)
+            putString(SEEN, Variations.all.joinToString(",") { it.id })
+            putString(MAINTAIN, settings.maintain.joinToString(",") { it.name })
+            Exercise.entries.forEach { e -> putInt(CELEBRATED + e.name, settings.celebrated[e] ?: -1) }
         }
+    }
+
+    /**
+     * Variations that came with an update and are off by default: off for a
+     * user whose choices were saved before they existed, too. Settings saved
+     * before this was recorded knew every variation but the squat and ankle ones.
+     */
+    private fun newlyOffByDefault(): Set<String> {
+        val seen = prefs.getString(SEEN, null)?.split(',')?.toSet()
+            ?: Variations.all.map { it.id }.filterNot { it.startsWith("sq_") || it.startsWith("an_") }.toSet()
+        return Variations.offByDefault - seen
     }
 
     private companion object {
@@ -93,6 +117,9 @@ class SettingsStore(context: Context) {
         const val DISABLED = "disabledVariations"
         const val BANDS = "bands"
         const val BODY_WEIGHT = "bodyWeightKg"
+        const val SEEN = "seenVariations"
+        const val MAINTAIN = "maintain"
+        const val CELEBRATED = "celebrated_"
     }
 }
 

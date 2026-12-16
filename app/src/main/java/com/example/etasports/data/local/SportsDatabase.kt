@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.Flow
  */
 @Database(
     entities = [Benchmark::class, SetEntry::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class SportsDatabase : RoomDatabase() {
@@ -34,6 +34,14 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `assistKg` INTEGER NOT NULL DEFAULT 0")
         connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `assistLabel` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** Version 3: the squat ladder's stage, and a second side for tests by side. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `level` INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `rightValue` INTEGER NOT NULL DEFAULT -1")
     }
 }
 

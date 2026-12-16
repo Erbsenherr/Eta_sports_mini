@@ -8,7 +8,7 @@ import com.example.etasports.domain.model.BenchmarkSource
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.SetEntry
-import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.BenchmarkInput
 import com.example.etasports.domain.plan.DayOverview
 import com.example.etasports.domain.plan.Prescription
 import com.example.etasports.domain.plan.unassistedEquivalent
@@ -98,7 +98,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             // The first set of a Maximaltag is a test in all but name: past the
             // max on record, it becomes the new one. Pull-ups compare as if
             // without band, so a set on a lighter band can beat one on a heavier.
-            if (prescription.dayType != DayType.MAX || setIndex != 0) return@launch
+            // Not for those tested by side: a set says nothing about the other side.
+            if (prescription.dayType != DayType.MAX || setIndex != 0 || exercise.perSide) return@launch
             val max = overview.maxes.getValue(exercise)
             val better = if (exercise == Exercise.PULLUPS) {
                 val bw = overview.context.bodyWeightKg
@@ -108,7 +109,9 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 actual > max
             }
             if (better) {
-                repository.addBenchmark(exercise, overview.epochDay, actual, BenchmarkSource.MAX_DAY, prescription.band)
+                repository.addBenchmark(
+                    exercise, overview.epochDay, BenchmarkInput(actual, band = prescription.band), BenchmarkSource.MAX_DAY,
+                )
             }
         }
     }
@@ -117,10 +120,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { repository.deleteSet(id) }
     }
 
-    fun addBenchmark(exercise: Exercise, value: Int, band: BandSetup = BandSetup.NONE) {
+    fun addBenchmark(exercise: Exercise, input: BenchmarkInput) {
         val epochDay = state.value?.overview?.epochDay ?: return
         viewModelScope.launch {
-            repository.addBenchmark(exercise, epochDay, value, BenchmarkSource.TEST, band)
+            repository.addBenchmark(exercise, epochDay, input, BenchmarkSource.TEST)
             container.reminders.reschedule()
         }
     }
@@ -130,16 +133,40 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** The end of the setup: the first values in, and the reminders aimed. */
-    fun finishOnboarding(starts: Map<Exercise, Int>, pullupBand: BandSetup, settings: Settings) {
+    fun finishOnboarding(starts: Map<Exercise, BenchmarkInput>, settings: Settings) {
         val epochDay = today.value.toEpochDays().toLong()
         viewModelScope.launch {
-            starts.forEach { (exercise, value) ->
-                val band = if (exercise == Exercise.PULLUPS) pullupBand else BandSetup.NONE
-                repository.addBenchmark(exercise, epochDay, value, BenchmarkSource.START, band)
+            starts.forEach { (exercise, input) ->
+                repository.addBenchmark(exercise, epochDay, input, BenchmarkSource.START)
             }
             settingsStore.update { settings.copy(onboarded = true) }
             container.reminders.reschedule()
         }
+    }
+
+    /** The congratulation answered: keep the level reached. */
+    fun keepLevel(exercise: Exercise) {
+        settingsStore.update { s ->
+            s.copy(maintain = s.maintain + exercise, celebrated = s.celebrated + (exercise to s.goalOf(exercise)))
+        }
+        container.reminders.reschedule()
+    }
+
+    /** The congratulation answered: a new goal, and training towards it again. */
+    fun setNewGoal(exercise: Exercise, goal: Int) {
+        settingsStore.update { s ->
+            s.copy(
+                goals = s.goals + (exercise to goal),
+                maintain = s.maintain - exercise,
+                celebrated = s.celebrated + (exercise to s.goalOf(exercise)),
+            )
+        }
+        container.reminders.reschedule()
+    }
+
+    /** The congratulation dismissed: noted, and nothing changed. */
+    fun acknowledgeGoal(exercise: Exercise) {
+        settingsStore.update { s -> s.copy(celebrated = s.celebrated + (exercise to s.goalOf(exercise))) }
     }
 
     fun updateSettings(change: (Settings) -> Settings) {

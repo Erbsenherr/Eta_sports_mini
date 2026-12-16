@@ -3,11 +3,15 @@ package com.example.etasports.domain.plan
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.Measure
+import com.example.etasports.domain.model.Side
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** One set of a prescription: how many, and whether it goes to just short of failure. */
-data class PlannedSet(val target: Int, val nearFailure: Boolean = false)
+/**
+ * One set of a prescription: how many, whether it goes to just short of
+ * failure, and a word on it where one is needed ("nur links").
+ */
+data class PlannedSet(val target: Int, val nearFailure: Boolean = false, val label: String? = null)
 
 /**
  * What a day asks of one exercise: the variant, its sets, and the pause between them.
@@ -26,6 +30,8 @@ data class Prescription(
     val focus: String? = null,
     /** The band to train on — [BandSetup.NONE] for none. */
     val band: BandSetup = BandSetup.NONE,
+    /** The targets are per leg or per side: each set is done on both. */
+    val perSide: Boolean = false,
 )
 
 /**
@@ -41,10 +47,24 @@ data class PlanContext(
     val bodyWeightKg: Int = 75,
     /** The help the pull-up max was tested with, in kg; 0 for a test without band. */
     val pullupAssistKg: Int = 0,
+    /** The stage of the squat ladder trained on (see `squatStanding`). */
+    val squatLevel: Int = 0,
+    /** The knee-to-wall test's weaker side in cm; -1 while untested. */
+    val ankleCm: Int = -1,
+    /** The weaker ankle, or null with both alike or untested. */
+    val ankleWeaker: Side? = null,
+    /** Exercises whose goal is reached and whose level is only kept. */
+    val maintain: Set<Exercise> = emptySet(),
 )
 
 /** How far a test lies apart from the last, as the plan says: every two weeks. */
 const val TEST_INTERVAL_DAYS = 14
+
+/** Keeping a level reached needs a test only every four weeks. */
+const val MAINTAIN_TEST_INTERVAL_DAYS = 28
+
+/** On a kept level the Volumen- and Krafttag do no more than this many sets. */
+const val MAINTAIN_SETS = 3
 
 /** Below this many pull-ups the plan trains the movement with negatives or bands instead. */
 const val PULLUP_BEGINNER_MAX = 3
@@ -71,12 +91,26 @@ private fun share(max: Int, fraction: Double): Int = max(1, (max * fraction).rou
  */
 fun prescribe(exercise: Exercise, dayType: DayType, max: Int, ctx: PlanContext = PlanContext()): Prescription {
     val m = max.coerceAtLeast(0)
-    return when (exercise) {
+    val p = when (exercise) {
         Exercise.PUSHUPS -> pushups(dayType, m, ctx)
         Exercise.PULLUPS -> pullups(dayType, m, ctx)
         Exercise.PLANK -> plank(dayType, m, ctx)
+        Exercise.SQUATS -> squats(dayType, m, ctx)
+        Exercise.ANKLE -> ankle(dayType, m, ctx)
     }
+    return if (exercise in ctx.maintain) maintained(p) else p
 }
+
+/**
+ * A level reached and only kept: fewer sets on the Volumen- and Krafttag. The
+ * Maximaltag stays whole — it is what shows the level is still there.
+ */
+private fun maintained(p: Prescription): Prescription =
+    if (p.dayType == DayType.VOLUME || p.dayType == DayType.STRENGTH) {
+        p.copy(sets = p.sets.take(MAINTAIN_SETS), note = "Niveau halten: weniger Sätze reichen. " + p.note)
+    } else {
+        p
+    }
 
 private fun pushups(dayType: DayType, m: Int, ctx: PlanContext): Prescription = when (dayType) {
     DayType.VOLUME -> Prescription(
@@ -308,6 +342,7 @@ fun accessoryFor(exercise: Exercise, dayType: DayType, max: Int, ctx: PlanContex
         note = "Ergänzung für ${v.focus}. Locker bis mittelschwer, die Hauptsätze gehen vor.",
         measure = v.measure,
         focus = v.focus,
+        perSide = v.perSide,
     )
 }
 

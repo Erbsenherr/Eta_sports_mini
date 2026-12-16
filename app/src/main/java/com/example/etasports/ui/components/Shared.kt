@@ -11,9 +11,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.Measure
 import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.BenchmarkInput
+import com.example.etasports.domain.plan.SQUAT_LADDER
+import com.example.etasports.domain.plan.squatLevel
 import com.example.etasports.ui.format.amountIn
 import com.example.etasports.ui.theme.EtaTheme
 import com.example.etasports.ui.theme.colorOf
@@ -107,49 +111,135 @@ fun BandPicker(setups: List<BandSetup>, selected: BandSetup, onSelect: (BandSetu
     }
 }
 
+/** A value typed or stepped, with an optional label above it ("Links"). */
+@Composable
+fun ValueInput(
+    exercise: Exercise,
+    value: Int,
+    onChange: (Int) -> Unit,
+    label: String? = null,
+) {
+    var typed by remember { mutableStateOf(value.toString()) }
+    Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs)) {
+        if (label != null) EtaText(label, style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EtaTextField(
+                value = typed,
+                onValueChange = { text ->
+                    typed = text.filter { it.isDigit() }.take(4)
+                    typed.toIntOrNull()?.let(onChange)
+                },
+                keyboardType = KeyboardType.Number,
+                placeholder = exercise.measure.long,
+                modifier = Modifier.width(88.dp),
+            )
+            AmountStepper(exercise, value, onChange = {
+                onChange(it)
+                typed = it.toString()
+            })
+        }
+    }
+}
+
+/** The stages of the squat ladder to choose from: the one a test was done on. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SquatLevelPicker(selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs)) {
+        EtaText("Stufe", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+        ) {
+            SQUAT_LADDER.forEach { level ->
+                EtaChip(
+                    text = "${level.index + 1}. ${level.name}",
+                    selected = level.index == selected,
+                    onClick = { onSelect(level.index) },
+                )
+            }
+        }
+    }
+}
+
+/** Whether a test of [exercise] on squat stage [level] is entered per side. */
+fun testedBySide(exercise: Exercise, level: Int): Boolean =
+    exercise.perSide && (exercise != Exercise.SQUATS || squatLevel(level).perLeg)
+
+/**
+ * The fields of a test, without the dialog around them: the result (per side,
+ * where the exercise is tested by side), the band of a pull-up test, the stage
+ * of a squat test. The onboarding uses them too.
+ */
+@Composable
+fun BenchmarkFields(
+    exercise: Exercise,
+    input: BenchmarkInput,
+    onChange: (BenchmarkInput) -> Unit,
+    setups: List<BandSetup> = listOf(BandSetup.NONE),
+) {
+    if (exercise == Exercise.PULLUPS) {
+        BandPicker(setups, input.band, onSelect = { onChange(input.copy(band = it)) })
+    }
+    if (exercise == Exercise.SQUATS) {
+        SquatLevelPicker(input.level, onSelect = { level ->
+            val bySide = testedBySide(exercise, level)
+            val right = when {
+                !bySide -> -1
+                input.right < 0 -> input.value
+                else -> input.right
+            }
+            onChange(input.copy(level = level, right = right))
+        })
+    }
+    if (testedBySide(exercise, input.level)) {
+        key(exercise, "left") {
+            ValueInput(exercise, input.value, onChange = { onChange(input.copy(value = it)) }, label = "Links")
+        }
+        key(exercise, "right") {
+            ValueInput(exercise, maxOf(input.right, 0), onChange = { onChange(input.copy(right = it)) }, label = "Rechts")
+        }
+    } else {
+        key(exercise, "single") {
+            ValueInput(exercise, input.value, onChange = { onChange(input.copy(value = it)) })
+        }
+    }
+}
+
 /**
  * Entering a benchmark: the test set's result, typed or stepped. A test is one
- * set to just short of failure, after a warm-up, rested. For pull-ups with
- * bands, also which band it was done on.
+ * set to just short of failure, after a warm-up, rested.
  */
 @Composable
 fun BenchmarkDialog(
     exercise: Exercise,
-    initial: Int,
+    initial: BenchmarkInput,
     onDismiss: () -> Unit,
-    onSave: (value: Int, band: BandSetup) -> Unit,
+    onSave: (BenchmarkInput) -> Unit,
     setups: List<BandSetup> = listOf(BandSetup.NONE),
-    initialBand: BandSetup = BandSetup.NONE,
 ) {
-    var value by remember { mutableIntStateOf(initial) }
-    var typed by remember { mutableStateOf(initial.toString()) }
-    var band by remember { mutableStateOf(initialBand.takeIf { it in setups } ?: BandSetup.NONE) }
+    var input by remember {
+        val start = initial.copy(band = initial.band.takeIf { it in setups } ?: BandSetup.NONE)
+        mutableStateOf(
+            if (testedBySide(exercise, start.level) && start.right < 0) start.copy(right = start.value) else start,
+        )
+    }
     EtaDialog(title = "Test: ${exercise.label}", onDismiss = onDismiss) {
         EtaText(
             text = benchmarkInstruction(exercise),
             style = EtaTheme.typography.body,
             color = EtaTheme.colors.textSecondary,
         )
-        if (exercise == Exercise.PULLUPS) {
-            BandPicker(setups, band, onSelect = { band = it })
-        }
-        EtaTextField(
-            value = typed,
-            onValueChange = { text ->
-                typed = text.filter { it.isDigit() }.take(4)
-                typed.toIntOrNull()?.let { value = it }
-            },
-            keyboardType = KeyboardType.Number,
-            placeholder = if (exercise.measure == Measure.SECONDS) "Sekunden" else "Wiederholungen",
-        )
-        AmountStepper(exercise, value, onChange = {
-            value = it
-            typed = it.toString()
-        })
+        BenchmarkFields(exercise, input, onChange = { input = it }, setups = setups)
         Row(horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
             EtaButton(text = "Abbrechen", style = EtaButtonStyle.Secondary, onClick = onDismiss)
             Spacer(Modifier.weight(1f))
-            EtaButton(text = "Speichern", onClick = { onSave(value, band) })
+            EtaButton(text = "Speichern", onClick = {
+                onSave(if (testedBySide(exercise, input.level)) input else input.copy(right = -1))
+            })
         }
     }
 }
@@ -158,4 +248,6 @@ fun benchmarkInstruction(exercise: Exercise): String = when (exercise) {
     Exercise.PUSHUPS -> "Kurz aufwärmen, dann ein Satz sauberer Liegestütze, bis kurz bevor die Form bricht. Wie viele?"
     Exercise.PULLUPS -> "Kurz aufwärmen, dann aus dem gestreckten Hang so viele saubere Klimmzüge wie möglich, im Obergriff (Kinn über die Stange). Schaffst du noch keinen, nimm ein Band und gib an, welches. Wie viele?"
     Exercise.PLANK -> "Unterarmstütz mit geradem Körper halten, bis die Hüfte absinkt. Wie viele Sekunden?"
+    Exercise.SQUATS -> "Kurz aufwärmen, dann auf deiner Stufe so viele saubere Wiederholungen wie möglich, jedes Bein für sich. Erreichst du die Schwelle der Stufe, geht es auf die nächste."
+    Exercise.ANKLE -> "Knie-zur-Wand-Test: barfuß vor einer Wand, Ferse bleibt am Boden, das Knie berührt die Wand gerade über den Zehen. Rutsch mit dem Fuß zurück, bis es gerade noch geht, und miss den Abstand große Zehe – Wand. Jede Seite für sich."
 }

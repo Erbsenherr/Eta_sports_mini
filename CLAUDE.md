@@ -4,7 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Eta Sports mini** is a small Android training app for push-ups, pull-ups and plank.
+**Eta Sports mini** is a small Android training app for push-ups, pull-ups, plank,
+squats (a ladder up to the pistol squat) and ankle mobility.
 It reminds the user when to train, prescribes each day's sets from a progression plan,
 asks for a benchmark set every two weeks, judges progress from those benchmarks, and
 plots everything over time. The UI is in German.
@@ -105,6 +106,38 @@ Exercise-specific choices that were not in the brief:
   unit) as a plateau. If the trend is rising, it projects the date the goal will be
   reached.
 
+### Squats and the ankle (`domain/plan/Squats.kt`)
+
+The user's goal is the pistol squat, and their left ankle limits it.
+
+- **Squats climb `SQUAT_LADDER`.** It has 8 stages, from Kniebeugen through split
+  squats, box pistols, assisted, counterweight and negative pistols to the pistol. Each
+  stage has an `advanceAt` for the weaker leg. A test is entered *on a stage*
+  (`Benchmark.level`). `squatStanding` moves up a stage once its threshold is reached.
+- **One number for progress:** `squatScore`. It counts stages below zero and pistols
+  from zero, and it is continuous across stages. The squat goal counts pistols per leg.
+- **Day types for squats.** The Krafttag trains the *next* stage in low reps. GtG is a
+  deep squat hold.
+- **The ankle is its own exercise**, measured with the knee-to-wall test in cm
+  (`Measure.CM`).
+  - It is trained every training day: rocks, end-range holds, and loaded split squats.
+  - The weaker side gets one extra set (`PlannedSet.label` "nur links").
+  - Below `ANKLE_DEPTH_CM`, the deep squat stages are done with the heel raised.
+- **Tests by side.** `Exercise.perSide` exercises store the left side in `value` and the
+  right side in `rightValue`. `Benchmark.weaker()` is the value that counts. Maximaltag
+  sets never become benchmarks for them, because a set says nothing about the other side.
+- `progressValue` (`domain/progress/ProgressValue.kt`) turns any benchmark into its
+  goal's unit. Use it for anything that compares or charts tests.
+
+### Goals reached
+
+- `goalsToCelebrate` lists the goals that are reached and have not been congratulated
+  on yet. `Settings.celebrated` holds the goal last congratulated on, per exercise.
+- `GoalReachedDialog` offers two choices:
+  - **Niveau halten** (`Settings.maintain`): Volumen- and Krafttag drop to
+    `MAINTAIN_SETS`, and tests come every `MAINTAIN_TEST_INTERVAL_DAYS`.
+  - **a new goal.**
+
 ### Variations (`domain/plan/Variations.kt`)
 
 The catalog `Variations.all` holds three kinds per exercise:
@@ -125,7 +158,9 @@ The catalog `Variations.all` holds three kinds per exercise:
 
 A variation's `id` is what `Settings.disabledVariations` stores, so ids must never be
 renamed. Variations that need equipment most people lack are `offByDefault`;
-currently that is the neutral grip.
+currently that is the neutral grip and the band ankle mobilisation. `SettingsStore`
+remembers which ids it has seen (`seenVariations`), so a new `offByDefault`
+variation also starts off for existing users.
 
 ### Resistance bands (`domain/plan/Bands.kt`)
 
@@ -154,7 +189,9 @@ Package `com.example.etasports`, laid out like Eta:
   and the update comparison. Room entities (`Benchmark`, `SetEntry`) live in
   `domain/model` with their annotations, as in Eta.
 - `data/local/SportsDatabase` uses Room 3, with schemas exported to `app/schemas`.
-  Version 2 added `benchmarks.assistKg` and `assistLabel` (`MIGRATION_1_2`). A new
+  Version 2 added `benchmarks.assistKg` and `assistLabel` (`MIGRATION_1_2`). Version 3
+  added `level` and `rightValue` (`MIGRATION_2_3`). New `Exercise` entries go at the end
+  of the enum. A new
   column with a SQL default needs a matching `@ColumnInfo(defaultValue = …)`, or Room's
   validation fails on upgrade; compare against the exported JSON. There is no session table: a day's training is its `SetEntry` rows.
   Dates are stored as epoch days and moments as epoch milliseconds, so no converters

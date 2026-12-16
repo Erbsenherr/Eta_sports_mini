@@ -38,6 +38,8 @@ data class Variation(
     val needs: String? = null,
     /** Off until the user switches it on, because it needs [needs]. */
     val offByDefault: Boolean = false,
+    /** Done on each leg or side. */
+    val perSide: Boolean = false,
 )
 
 private fun part(max: Int, fraction: Double, floor: Int = 1, ceiling: Int = Int.MAX_VALUE): Int =
@@ -96,6 +98,23 @@ object Variations {
         Variation("pk_hollow", Exercise.PLANK, VariationKind.ACCESSORY, "Hollow Hold", "vorderer Rumpf", target = { part(it, 0.4, floor = 10) }),
         Variation("pk_taps", Exercise.PLANK, VariationKind.ACCESSORY, "Plank mit Schulter-Tippen", "Anti-Rotation", measure = Measure.REPS, target = { 16 }),
         Variation("pk_birddog", Exercise.PLANK, VariationKind.ACCESSORY, "Bird-Dog (je Seite)", "unterer Rücken", measure = Measure.REPS, target = { 10 }),
+
+        // Squats: other muscles on the way to the pistol. Their ladder is `SQUAT_LADDER`, not a HARDER list.
+        Variation("sq_calf", Exercise.SQUATS, VariationKind.ACCESSORY, "Einbeiniges Wadenheben", "Waden, Stabilität im Sprunggelenk", target = { 12 }, perSide = true),
+        Variation("sq_tibialis", Exercise.SQUATS, VariationKind.ACCESSORY, "Tibialis-Heben an der Wand", "Schienbein — zieht den Fuß hoch", target = { 15 }),
+        Variation("sq_bridge", Exercise.SQUATS, VariationKind.ACCESSORY, "Einbeinige Glute Bridge", "Po", target = { 10 }, perSide = true),
+        Variation("sq_cossack", Exercise.SQUATS, VariationKind.ACCESSORY, "Cossack Squats", "Adduktoren, Hüftbeweglichkeit", target = { 6 }, perSide = true),
+        Variation("sq_stepdown", Exercise.SQUATS, VariationKind.ACCESSORY, "Step-downs von der Stufe", "Kniekontrolle auf einem Bein", target = { 8 }, perSide = true),
+
+        // Ankle: stretches and strength around the joint, rotating beside the daily mobilisation.
+        Variation("an_calf", Exercise.ANKLE, VariationKind.ACCESSORY, "Wadendehnung, Knie gestreckt", "Zwillingswadenmuskel", measure = Measure.SECONDS, target = { 40 }, perSide = true),
+        Variation("an_soleus", Exercise.ANKLE, VariationKind.ACCESSORY, "Wadendehnung, Knie gebeugt", "Schollenmuskel — der wichtigste für die Knie-zur-Wand-Strecke", measure = Measure.SECONDS, target = { 40 }, perSide = true),
+        Variation("an_squathold", Exercise.ANKLE, VariationKind.ACCESSORY, "Tiefe Hocke mit Gewichtsverlagerung", "Sprunggelenk unter Last", measure = Measure.REPS, target = { 10 }, perSide = true),
+        Variation("an_eccentric", Exercise.ANKLE, VariationKind.ACCESSORY, "Exzentrisches Wadensenken von der Stufe", "Waden lang und kräftig", measure = Measure.REPS, target = { 10 }, perSide = true),
+        Variation(
+            "an_band", Exercise.ANKLE, VariationKind.ACCESSORY, "Band-Mobilisation (Band zieht das Sprunggelenk nach hinten)", "Gelenkspiel vorn",
+            measure = Measure.REPS, target = { 15 }, needs = "ein Band und ein fester Pfosten", offByDefault = true, perSide = true,
+        ),
     )
 
     val byId: Map<String, Variation> = all.associateBy { it.id }

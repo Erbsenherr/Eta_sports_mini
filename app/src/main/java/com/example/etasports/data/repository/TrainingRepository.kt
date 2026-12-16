@@ -6,6 +6,7 @@ import com.example.etasports.domain.model.BenchmarkSource
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.SetEntry
+import com.example.etasports.domain.plan.BandSetup
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 
@@ -20,7 +21,13 @@ class TrainingRepository(
     suspend fun allBenchmarks(): List<Benchmark> = dao.benchmarks()
     suspend fun allSets(): List<SetEntry> = dao.sets()
 
-    suspend fun addBenchmark(exercise: Exercise, epochDay: Long, value: Int, source: BenchmarkSource) {
+    suspend fun addBenchmark(
+        exercise: Exercise,
+        epochDay: Long,
+        value: Int,
+        source: BenchmarkSource,
+        band: BandSetup = BandSetup.NONE,
+    ) {
         dao.upsertBenchmark(
             Benchmark(
                 exercise = exercise,
@@ -28,6 +35,8 @@ class TrainingRepository(
                 value = value.coerceAtLeast(0),
                 source = source,
                 createdAt = clock.now().toEpochMilliseconds(),
+                assistKg = band.assistKg,
+                assistLabel = band.label,
             ),
         )
     }

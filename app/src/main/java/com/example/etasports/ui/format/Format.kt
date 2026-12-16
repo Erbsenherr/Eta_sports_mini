@@ -15,9 +15,22 @@ fun shortDate(epochDay: Long): String {
 fun longDate(epochDay: Long): String = shortDate(epochDay) + LocalDate.fromEpochDays(epochDay).year
 
 /** "20 Wdh." or "1:30 min" — a value as its exercise counts it. */
-fun amount(exercise: Exercise, value: Int): String = when (exercise.measure) {
+fun amount(exercise: Exercise, value: Int): String = amountIn(exercise.measure, value)
+
+/** A value in [measure]: an Ergänzung may count seconds where its exercise counts reps. */
+fun amountIn(measure: Measure, value: Int): String = when (measure) {
     Measure.REPS -> "$value Wdh."
     Measure.SECONDS -> seconds(value)
+}
+
+/** A value that may not be whole — a pull-up test on a band, counted without one: "≈ 2,4 Wdh.". */
+fun approxAmount(exercise: Exercise, value: Double): String {
+    val whole = Math.round(value)
+    return if (kotlin.math.abs(value - whole) < 0.05) {
+        amount(exercise, whole.toInt())
+    } else {
+        "≈ " + String.format(java.util.Locale.GERMAN, "%.1f", value) + " " + exercise.measure.short
+    }
 }
 
 /** "45 s" under a minute, "1:30 min" from one. */

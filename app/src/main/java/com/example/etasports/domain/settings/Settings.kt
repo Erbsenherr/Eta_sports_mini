@@ -1,6 +1,8 @@
 package com.example.etasports.domain.settings
 
 import com.example.etasports.domain.model.Exercise
+import com.example.etasports.domain.plan.Band
+import com.example.etasports.domain.plan.Variations
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -39,6 +41,12 @@ data class Settings(
     val gtgOnTrainingDays: Boolean = true,
     val goals: Map<Exercise, Int> = Exercise.entries.associateWith { it.defaultGoal },
     val brightness: Brightness = Brightness.SYSTEM,
+    /** Variation ids switched off — by the user, or by default for want of equipment. */
+    val disabledVariations: Set<String> = Variations.offByDefault,
+    /** The resistance bands owned, for pull-ups. */
+    val bands: List<Band> = emptyList(),
+    /** Needed to turn a band's help into a share of the pull. */
+    val bodyWeightKg: Int = 75,
 ) {
     fun goalOf(exercise: Exercise): Int = goals[exercise] ?: exercise.defaultGoal
 }

@@ -67,6 +67,12 @@ fun SettingsScreen(
         Card("Grease the Groove") {
             GtgFields(settings, onChange = { next -> onChange { next } })
         }
+        Card("Variationen") {
+            VariationFields(settings, onChange = { next -> onChange { next } })
+        }
+        Card("Klimmzug-Bänder") {
+            BandFields(settings, onChange = { next -> onChange { next } })
+        }
         Card("Ziele") {
             Exercise.entries.forEach { exercise ->
                 ExerciseTitle(exercise)

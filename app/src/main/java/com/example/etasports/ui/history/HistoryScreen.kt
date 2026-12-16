@@ -17,7 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.example.etasports.domain.model.Benchmark
+import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
+import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.bandSetups
+import com.example.etasports.domain.plan.unassistedEquivalent
 import com.example.etasports.domain.progress.Point
 import com.example.etasports.domain.progress.Verdict
 import com.example.etasports.domain.progress.assess
@@ -34,6 +38,7 @@ import com.example.etasports.ui.components.EtaText
 import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.components.LineChart
 import com.example.etasports.ui.format.amount
+import com.example.etasports.ui.format.approxAmount
 import com.example.etasports.ui.format.longDate
 import com.example.etasports.ui.format.shortDate
 import com.example.etasports.ui.root.AppState
@@ -53,7 +58,7 @@ private const val VOLUME_WEEKS = 8
 @Composable
 fun HistoryScreen(
     state: AppState,
-    onAddBenchmark: (Exercise, Int) -> Unit,
+    onAddBenchmark: (Exercise, Int, BandSetup) -> Unit,
     onDeleteBenchmark: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,12 +85,15 @@ fun HistoryScreen(
     }
 
     testing?.let { exercise ->
+        val latest = state.overview.latest[exercise]
         BenchmarkDialog(
             exercise = exercise,
             initial = state.overview.maxes.getValue(exercise),
+            setups = bandSetups(state.settings.bands),
+            initialBand = latest?.let { BandSetup(it.assistLabel, it.assistKg) } ?: BandSetup.NONE,
             onDismiss = { testing = null },
-            onSave = { value ->
-                onAddBenchmark(exercise, value)
+            onSave = { value, band ->
+                onAddBenchmark(exercise, value, band)
                 testing = null
             },
         )
@@ -93,7 +101,7 @@ fun HistoryScreen(
     deleting?.let { benchmark ->
         ConfirmDialog(
             title = "Wert löschen?",
-            message = "${benchmark.exercise.label}, ${amount(benchmark.exercise, benchmark.value)} vom ${longDate(benchmark.epochDay)}.",
+            message = "${benchmark.exercise.label}, ${describe(benchmark)} vom ${longDate(benchmark.epochDay)}.",
             confirm = "Löschen",
             onDismiss = { deleting = null },
             onConfirm = {
@@ -113,7 +121,13 @@ private fun ExerciseHistory(
 ) {
     val goal = state.settings.goalOf(exercise)
     val benchmarks = state.benchmarks.filter { it.exercise == exercise }
-    val assessment = assess(benchmarks.map { Point(it.epochDay, it.value) }, goal)
+    val bw = state.settings.bodyWeightKg
+    // Pull-ups on a band count as their equivalent without one, so tests on
+    // different bands lie on one line. Without bands this is the plain value.
+    val usesBands = exercise == Exercise.PULLUPS && benchmarks.any { it.assistKg > 0 }
+    fun valueOf(b: Benchmark): Double =
+        if (usesBands) unassistedEquivalent(b.value, b.assistKg, bw) else b.value.toDouble()
+    val assessment = assess(benchmarks.map { Point(it.epochDay, valueOf(it)) }, goal)
     var showAll by remember { mutableStateOf(false) }
 
     EtaSurface(Modifier.fillMaxWidth()) {
@@ -123,7 +137,7 @@ private fun ExerciseHistory(
             if (assessment != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EtaText(
-                        amount(exercise, assessment.latest),
+                        approxAmount(exercise, assessment.latest) + if (usesBands) " ohne Band" else "",
                         style = EtaTheme.typography.title,
                         modifier = Modifier.weight(1f),
                     )
@@ -139,7 +153,7 @@ private fun ExerciseHistory(
                     )
                 }
                 val facts = buildList {
-                    assessment.delta?.let { add((if (it >= 0) "+" else "−") + amount(exercise, abs(it)) + " zum letzten Test") }
+                    assessment.delta?.let { add((if (it >= 0) "+" else "−") + approxAmount(exercise, abs(it)) + " zum letzten Test") }
                     assessment.sinceStartPercent?.let { add((if (it >= 0) "+" else "") + "$it % seit dem Start") }
                     assessment.perWeek?.let { add("Trend " + (if (it >= 0) "+" else "") + "%.1f".format(it) + " pro Woche") }
                 }
@@ -158,11 +172,20 @@ private fun ExerciseHistory(
 
             EtaText("Maximum über die Zeit", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
             LineChart(
-                points = benchmarks.map { ChartPoint(it.epochDay, it.value) },
+                points = benchmarks.map { ChartPoint(it.epochDay, valueOf(it).toFloat()) },
                 color = colorOf(exercise),
                 goal = goal,
                 unit = if (exercise == Exercise.PLANK) " s" else "",
             )
+
+            if (usesBands) {
+                EtaText(
+                    "Tests mit Band sind auf Klimmzüge ohne Band umgerechnet (geschätzt, bei $bw kg Körpergewicht). " +
+                        "Unter null heißt: der erste saubere Klimmzug fehlt noch.",
+                    style = EtaTheme.typography.caption,
+                    color = EtaTheme.colors.textMuted,
+                )
+            }
 
             EtaText("Trainiert pro Woche", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
             BarChart(bars = weeklyVolume(state, exercise), color = colorOf(exercise))
@@ -178,7 +201,7 @@ private fun ExerciseHistory(
             listed.forEach { benchmark ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EtaText(
-                        "${shortDate(benchmark.epochDay)}  ${amount(exercise, benchmark.value)} · ${benchmark.source.label}",
+                        "${shortDate(benchmark.epochDay)}  ${describe(benchmark)} · ${benchmark.source.label}",
                         style = EtaTheme.typography.body,
                         color = EtaTheme.colors.textSecondary,
                         modifier = Modifier.weight(1f),
@@ -200,8 +223,13 @@ private fun weeklyVolume(state: AppState, exercise: Exercise): List<ChartBar> {
     return (VOLUME_WEEKS - 1 downTo 0).map { back ->
         val start = monday - back * 7L
         val total = state.sets
-            .filter { it.exercise == exercise && it.epochDay in start until start + 7 }
+            // Main sets and GtG: an Ergänzung may count in other units, and is another movement.
+            .filter { it.exercise == exercise && it.dayType != DayType.ACCESSORY && it.epochDay in start until start + 7 }
             .sumOf { it.actual }
         ChartBar(label = shortDate(start).dropLast(1).let { if (back % 2 == 0) it else "" }, value = total)
     }
 }
+
+/** "7 Wdh. mit Band Rot" */
+private fun describe(b: Benchmark): String =
+    amount(b.exercise, b.value) + if (b.assistKg > 0) " mit Band ${b.assistLabel}" else ""

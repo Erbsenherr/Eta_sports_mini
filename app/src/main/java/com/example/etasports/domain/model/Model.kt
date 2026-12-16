@@ -1,5 +1,6 @@
 package com.example.etasports.domain.model
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
 import java.util.UUID
@@ -33,6 +34,8 @@ enum class DayType(val label: String, val hint: String) {
     MAX("Maximaltag", "Ein Satz bis kurz vor dem Versagen, dann 2–3 kürzere."),
     STRENGTH("Krafttag", "Schwerere Variante, 4 Sätze mit 6–10 Wiederholungen."),
     GTG("Grease the Groove", "Lockere Sätze mit etwa 50 %, nie bis zur Erschöpfung."),
+    /** The Ergänzung of a training day: a variation for other muscles. */
+    ACCESSORY("Ergänzung", "Eine Variation für andere Muskeln, nach den Hauptsätzen."),
     ;
 
     companion object {
@@ -66,6 +69,10 @@ data class Benchmark(
     val value: Int,
     val source: BenchmarkSource,
     val createdAt: Long,
+    /** Pull-ups on a band: how much it took off, in kg. 0 for a test without one. */
+    @ColumnInfo(defaultValue = "0") val assistKg: Int = 0,
+    /** The band's name as the user called it, "Rot" or "Rot + Gelb"; empty without one. */
+    @ColumnInfo(defaultValue = "") val assistLabel: String = "",
 )
 
 /**

@@ -5,6 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -20,12 +23,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.Measure
-import com.example.etasports.ui.format.amount
+import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.ui.format.amountIn
 import com.example.etasports.ui.theme.EtaTheme
 import com.example.etasports.ui.theme.colorOf
 
-/** How far one tap on − or + moves a value of [exercise]. */
-fun stepOf(exercise: Exercise): Int = if (exercise.measure == Measure.SECONDS) 5 else 1
+/** How far one tap on − or + moves a value in [measure]. */
+fun stepOf(measure: Measure): Int = if (measure == Measure.SECONDS) 5 else 1
 
 /** A coloured dot and the exercise's name. */
 @Composable
@@ -51,10 +55,11 @@ fun AmountStepper(
     value: Int,
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    measure: Measure = exercise.measure,
 ) {
-    val step = stepOf(exercise)
+    val step = stepOf(measure)
     EtaStepper(
-        value = amount(exercise, value),
+        value = amountIn(measure, value),
         onDecrement = { onChange((value - step).coerceAtLeast(0)) },
         onIncrement = { onChange(value + step) },
         modifier = modifier,
@@ -78,24 +83,56 @@ fun EtaLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
+ * Which band a pull-up set is done on: "Ohne Band" and every setup the user's
+ * bands allow. Nothing is shown when [setups] holds only "none".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BandPicker(setups: List<BandSetup>, selected: BandSetup, onSelect: (BandSetup) -> Unit) {
+    if (setups.size < 2) return
+    Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs)) {
+        EtaText("Band", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+        ) {
+            setups.forEach { setup ->
+                EtaChip(
+                    text = if (setup.isNone) "Ohne Band" else setup.label,
+                    selected = setup == selected,
+                    onClick = { onSelect(setup) },
+                )
+            }
+        }
+    }
+}
+
+/**
  * Entering a benchmark: the test set's result, typed or stepped. A test is one
- * set to just short of failure, after a warm-up, rested.
+ * set to just short of failure, after a warm-up, rested. For pull-ups with
+ * bands, also which band it was done on.
  */
 @Composable
 fun BenchmarkDialog(
     exercise: Exercise,
     initial: Int,
     onDismiss: () -> Unit,
-    onSave: (Int) -> Unit,
+    onSave: (value: Int, band: BandSetup) -> Unit,
+    setups: List<BandSetup> = listOf(BandSetup.NONE),
+    initialBand: BandSetup = BandSetup.NONE,
 ) {
     var value by remember { mutableIntStateOf(initial) }
     var typed by remember { mutableStateOf(initial.toString()) }
+    var band by remember { mutableStateOf(initialBand.takeIf { it in setups } ?: BandSetup.NONE) }
     EtaDialog(title = "Test: ${exercise.label}", onDismiss = onDismiss) {
         EtaText(
             text = benchmarkInstruction(exercise),
             style = EtaTheme.typography.body,
             color = EtaTheme.colors.textSecondary,
         )
+        if (exercise == Exercise.PULLUPS) {
+            BandPicker(setups, band, onSelect = { band = it })
+        }
         EtaTextField(
             value = typed,
             onValueChange = { text ->
@@ -112,13 +149,13 @@ fun BenchmarkDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
             EtaButton(text = "Abbrechen", style = EtaButtonStyle.Secondary, onClick = onDismiss)
             Spacer(Modifier.weight(1f))
-            EtaButton(text = "Speichern", onClick = { onSave(value) })
+            EtaButton(text = "Speichern", onClick = { onSave(value, band) })
         }
     }
 }
 
 fun benchmarkInstruction(exercise: Exercise): String = when (exercise) {
     Exercise.PUSHUPS -> "Kurz aufwärmen, dann ein Satz sauberer Liegestütze, bis kurz bevor die Form bricht. Wie viele?"
-    Exercise.PULLUPS -> "Kurz aufwärmen, dann aus dem gestreckten Hang so viele saubere Klimmzüge wie möglich (Kinn über die Stange). Wie viele?"
+    Exercise.PULLUPS -> "Kurz aufwärmen, dann aus dem gestreckten Hang so viele saubere Klimmzüge wie möglich, im Obergriff (Kinn über die Stange). Schaffst du noch keinen, nimm ein Band und gib an, welches. Wie viele?"
     Exercise.PLANK -> "Unterarmstütz mit geradem Körper halten, bis die Hüfte absinkt. Wie viele Sekunden?"
 }

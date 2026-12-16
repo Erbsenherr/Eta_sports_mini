@@ -3,8 +3,13 @@ package com.example.etasports.domain.progress
 import kotlin.math.abs
 import kotlin.math.ceil
 
-/** One measured maximum on a day, as the assessment needs it. */
-data class Point(val epochDay: Long, val value: Int)
+/**
+ * One measured maximum on a day, as the assessment needs it. A real number: a
+ * pull-up test on a band counts as its equivalent without one.
+ */
+data class Point(val epochDay: Long, val value: Double) {
+    constructor(epochDay: Long, value: Int) : this(epochDay, value.toDouble())
+}
 
 /** What the tests say, in one word. */
 enum class Verdict(val label: String) {
@@ -19,10 +24,10 @@ enum class Verdict(val label: String) {
 /** The assessment of one exercise, from its benchmarks. */
 data class Assessment(
     val verdict: Verdict,
-    val latest: Int,
+    val latest: Double,
     /** Change against the test before, or null with only one. */
-    val delta: Int?,
-    /** Change against the first test, in percent, or null with only one. */
+    val delta: Double?,
+    /** Change against the first test, in percent, or null with only one (or a first value of zero or less). */
     val sinceStartPercent: Int?,
     /** The trend across the recent tests, in units per week. */
     val perWeek: Double?,
@@ -39,8 +44,8 @@ private const val TREND_WINDOW = 6
  * Judges [points] (any order) against [goal].
  *
  * The trend is a least-squares line through the last [TREND_WINDOW] tests. A
- * change under 3 % of the latest value between the last two tests counts as a
- * plateau: a rep more or less is noise, not progress.
+ * change under 3 % of the latest value, and under one unit, between the last
+ * two tests counts as a plateau: that much is noise, not progress.
  */
 fun assess(points: List<Point>, goal: Int): Assessment? {
     if (points.isEmpty()) return null
@@ -50,7 +55,7 @@ fun assess(points: List<Point>, goal: Int): Assessment? {
     val previous = sorted.getOrNull(sorted.size - 2)
 
     val delta = previous?.let { latest.value - it.value }
-    val sinceStart = if (sorted.size > 1 && first.value > 0) {
+    val sinceStart = if (sorted.size > 1 && first.value > 0.0) {
         ((latest.value - first.value) * 100.0 / first.value).toInt()
     } else {
         null
@@ -67,14 +72,15 @@ fun assess(points: List<Point>, goal: Int): Assessment? {
         latest.value >= goal -> Verdict.GOAL_REACHED
         delta == null -> Verdict.FIRST
         delta < 0 && abs(delta) >= noise(latest.value) -> Verdict.DECLINING
-        abs(delta) < noise(latest.value) || delta == 0 -> Verdict.PLATEAU
+        abs(delta) < noise(latest.value) -> Verdict.PLATEAU
         else -> Verdict.IMPROVING
     }
     val advice = when (verdict) {
         Verdict.FIRST -> "Der nächste Test in zwei Wochen zeigt den ersten Fortschritt."
         Verdict.IMPROVING -> "Weiter so — die Satzgrößen wachsen mit dem neuen Wert."
         Verdict.PLATEAU -> "Kein Fortschritt seit dem letzten Test. Achte auf Schlaf und Pausen; " +
-            "eine leichtere Woche (nur Volumentage mit 50 %) löst ein Plateau oft."
+            "eine leichtere Woche (nur Volumentage mit 50 %) löst ein Plateau oft. " +
+            "Auch eine andere Variante oder ein anderer Griff kann den Knoten lösen."
         Verdict.DECLINING -> "Weniger als beim letzten Test. Gönn dir ein paar Tage mehr Erholung " +
             "und lass Grease the Groove weg, bis es wieder steigt."
         Verdict.GOAL_REACHED -> "Ziel erreicht! Setz dir in den Einstellungen ein neues."
@@ -83,13 +89,13 @@ fun assess(points: List<Point>, goal: Int): Assessment? {
 }
 
 /** How small a change still counts as none: 3 % of the value, at least one. */
-private fun noise(value: Int): Int = maxOf(1, ceil(value * 0.03).toInt())
+private fun noise(value: Double): Double = maxOf(1.0, ceil(value * 0.03))
 
 /** The least-squares slope through [points], in units per day; null below two distinct days. */
 internal fun slopePerDay(points: List<Point>): Double? {
     if (points.size < 2) return null
     val xs = points.map { it.epochDay.toDouble() }
-    val ys = points.map { it.value.toDouble() }
+    val ys = points.map { it.value }
     val mx = xs.average()
     val my = ys.average()
     val sxx = xs.sumOf { (it - mx) * (it - mx) }

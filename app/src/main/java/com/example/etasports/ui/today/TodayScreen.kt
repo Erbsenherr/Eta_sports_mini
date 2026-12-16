@@ -1,12 +1,15 @@
 package com.example.etasports.ui.today
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,10 +25,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.model.SetEntry
+import com.example.etasports.domain.plan.BandSetup
 import com.example.etasports.domain.plan.Prescription
+import com.example.etasports.domain.plan.bandSetups
 import com.example.etasports.ui.components.AmountStepper
 import com.example.etasports.ui.components.BenchmarkDialog
 import com.example.etasports.ui.components.EtaButton
@@ -36,7 +42,7 @@ import com.example.etasports.ui.components.EtaSurface
 import com.example.etasports.ui.components.EtaText
 import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.format.WEEKDAY_LONG
-import com.example.etasports.ui.format.amount
+import com.example.etasports.ui.format.amountIn
 import com.example.etasports.ui.format.rest
 import com.example.etasports.ui.format.shortDate
 import com.example.etasports.ui.root.AppState
@@ -47,9 +53,9 @@ import kotlinx.datetime.isoDayNumber
 /** What the Heute tab can ask of the view model. */
 class TodayActions(
     val chooseType: (DayType?) -> Unit,
-    val logSet: (exercise: Exercise, dayType: DayType, setIndex: Int, target: Int, actual: Int, variant: String) -> Unit,
+    val logSet: (prescription: Prescription, setIndex: Int, target: Int, actual: Int) -> Unit,
     val undoSet: (id: String) -> Unit,
-    val addBenchmark: (Exercise, Int) -> Unit,
+    val addBenchmark: (Exercise, Int, BandSetup) -> Unit,
 )
 
 /**
@@ -62,8 +68,7 @@ fun TodayScreen(state: AppState, actions: TodayActions, modifier: Modifier = Mod
     val overview = state.overview
     var trainAnyway by rememberSaveable(overview.epochDay) { mutableStateOf(false) }
     var testing by remember { mutableStateOf<Exercise?>(null) }
-    val trainedToday = overview.setsToday.any { it.dayType != DayType.GTG }
-    val showTraining = overview.isTrainingDay || trainAnyway || trainedToday
+    val showTraining = overview.isTrainingDay || trainAnyway || overview.trainedToday
 
     Column(
         modifier = modifier
@@ -93,16 +98,15 @@ fun TodayScreen(state: AppState, actions: TodayActions, modifier: Modifier = Mod
         }
 
         if (showTraining) {
-            if (!trainedToday) {
+            if (!overview.trainedToday) {
                 DayTypePicker(state.dayType, onPick = actions.chooseType)
             }
             Exercise.entries.forEach { exercise ->
                 key(exercise) {
                     ExerciseCard(
-                        prescription = overview.prescription(exercise, state.dayType),
-                        logged = overview.setsToday.filter {
-                            it.exercise == exercise && it.dayType == state.dayType && it.setIndex >= 0
-                        },
+                        main = overview.prescription(exercise, state.dayType),
+                        accessory = overview.accessory(exercise, state.dayType),
+                        setsToday = overview.setsToday.filter { it.exercise == exercise },
                         actions = actions,
                     )
                 }
@@ -119,12 +123,15 @@ fun TodayScreen(state: AppState, actions: TodayActions, modifier: Modifier = Mod
     }
 
     testing?.let { exercise ->
+        val latest = overview.latest[exercise]
         BenchmarkDialog(
             exercise = exercise,
             initial = overview.maxes.getValue(exercise),
+            setups = bandSetups(state.settings.bands),
+            initialBand = latest?.let { BandSetup(it.assistLabel, it.assistKg) } ?: BandSetup.NONE,
             onDismiss = { testing = null },
-            onSave = { value ->
-                actions.addBenchmark(exercise, value)
+            onSave = { value, band ->
+                actions.addBenchmark(exercise, value, band)
                 testing = null
             },
         )
@@ -169,52 +176,89 @@ private fun DayTypePicker(current: DayType, onPick: (DayType?) -> Unit) {
 }
 
 /**
- * One exercise of the day: its variant, its sets, and the pause after the last
- * one ticked. A set beyond the prescription can be added — the sixth set of a
- * Volumentag that went easily.
+ * One exercise of the day: the main sets, and under a hairline the Ergänzung
+ * for other muscles, if the day has one.
  */
 @Composable
-private fun ExerciseCard(prescription: Prescription, logged: List<SetEntry>, actions: TodayActions) {
-    var extra by rememberSaveable(prescription.dayType) { mutableIntStateOf(0) }
+private fun ExerciseCard(
+    main: Prescription,
+    accessory: Prescription?,
+    setsToday: List<SetEntry>,
+    actions: TodayActions,
+) {
+    EtaSurface(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
+            ExerciseTitle(main.exercise, trailing = rest(main.restSeconds))
+            SetBlock(main, setsToday.filter { it.dayType == main.dayType && it.setIndex >= 0 }, actions)
+            if (accessory != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = EtaTheme.spacing.xs)
+                        .height(1.dp)
+                        .background(EtaTheme.colors.border),
+                )
+                EtaText(
+                    "Ergänzung · ${accessory.focus}",
+                    style = EtaTheme.typography.label,
+                    color = EtaTheme.colors.accent,
+                )
+                SetBlock(
+                    accessory,
+                    setsToday.filter { it.dayType == DayType.ACCESSORY && it.variant == accessory.variant },
+                    actions,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The sets of one prescription: its variant, how to do it, the pause after the
+ * last one ticked, and a row per set. A set beyond the prescription can be
+ * added — the sixth set of a Volumentag that went easily.
+ */
+@Composable
+private fun SetBlock(prescription: Prescription, logged: List<SetEntry>, actions: TodayActions) {
+    var extra by rememberSaveable(prescription.dayType, prescription.variant) { mutableIntStateOf(0) }
     var restUntil by remember { mutableLongStateOf(0L) }
     val byIndex = logged.associateBy { it.setIndex }
     val rows = maxOf(prescription.sets.size + extra, (logged.maxOfOrNull { it.setIndex } ?: -1) + 1)
-    val exercise = prescription.exercise
 
-    EtaSurface(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
-            ExerciseTitle(exercise, trailing = rest(prescription.restSeconds))
-            EtaText(prescription.variant, style = EtaTheme.typography.bodyStrong)
-            EtaText(prescription.note, style = EtaTheme.typography.caption, color = EtaTheme.colors.textSecondary)
-            RestCountdown(restUntil)
-
-            for (index in 0 until rows) {
-                val planned = prescription.sets.getOrNull(index)
-                // An added set repeats the last planned one.
-                val target = planned?.target ?: prescription.sets.last().target
-                key(index) {
-                    SetRow(
-                        exercise = exercise,
-                        index = index,
-                        target = target,
-                        nearFailure = planned?.nearFailure == true,
-                        done = byIndex[index],
-                        onDone = { actual ->
-                            actions.logSet(exercise, prescription.dayType, index, target, actual, prescription.variant)
-                            restUntil = System.currentTimeMillis() + prescription.restSeconds * 1000L
-                        },
-                        onUndo = { id -> actions.undoSet(id) },
-                    )
-                }
-            }
-            EtaLink("+ Satz", onClick = { extra++ })
+    Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
+        EtaText(prescription.variant, style = EtaTheme.typography.bodyStrong)
+        if (prescription.focus != null && prescription.dayType != DayType.ACCESSORY) {
+            EtaText("Mehr für: ${prescription.focus}", style = EtaTheme.typography.caption, color = EtaTheme.colors.accent)
         }
+        EtaText(prescription.note, style = EtaTheme.typography.caption, color = EtaTheme.colors.textSecondary)
+        RestCountdown(restUntil)
+
+        for (index in 0 until rows) {
+            val planned = prescription.sets.getOrNull(index)
+            // An added set repeats the last planned one.
+            val target = planned?.target ?: prescription.sets.last().target
+            key(index) {
+                SetRow(
+                    prescription = prescription,
+                    index = index,
+                    target = target,
+                    nearFailure = planned?.nearFailure == true,
+                    done = byIndex[index],
+                    onDone = { actual ->
+                        actions.logSet(prescription, index, target, actual)
+                        restUntil = System.currentTimeMillis() + prescription.restSeconds * 1000L
+                    },
+                    onUndo = { id -> actions.undoSet(id) },
+                )
+            }
+        }
+        EtaLink("+ Satz", onClick = { extra++ })
     }
 }
 
 @Composable
 private fun SetRow(
-    exercise: Exercise,
+    prescription: Prescription,
     index: Int,
     target: Int,
     nearFailure: Boolean,
@@ -222,6 +266,7 @@ private fun SetRow(
     onDone: (Int) -> Unit,
     onUndo: (String) -> Unit,
 ) {
+    val measure = prescription.measure
     var value by remember(target) { mutableIntStateOf(target) }
     Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -233,7 +278,7 @@ private fun SetRow(
             )
             if (done != null) {
                 EtaText(
-                    "✓ ${amount(exercise, done.actual)}",
+                    "✓ ${amountIn(measure, done.actual)}",
                     style = EtaTheme.typography.bodyStrong,
                     color = EtaTheme.colors.success,
                 )
@@ -241,7 +286,7 @@ private fun SetRow(
                 EtaLink("Rückgängig", onClick = { onUndo(done.id) })
             } else {
                 EtaText(
-                    "Ziel ${amount(exercise, target)}",
+                    "Ziel ${amountIn(measure, target)}",
                     style = EtaTheme.typography.caption,
                     color = EtaTheme.colors.textMuted,
                 )
@@ -249,7 +294,13 @@ private fun SetRow(
         }
         if (done == null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AmountStepper(exercise, value, onChange = { value = it }, modifier = Modifier.weight(1f))
+                AmountStepper(
+                    prescription.exercise,
+                    value,
+                    onChange = { value = it },
+                    modifier = Modifier.weight(1f),
+                    measure = measure,
+                )
                 EtaButton("Erledigt", onClick = { onDone(value) })
             }
         }
@@ -297,18 +348,16 @@ private fun GtgCard(state: AppState, actions: TodayActions) {
                             if (mine.isEmpty()) {
                                 "Heute noch keiner"
                             } else {
-                                "Heute ${mine.size} × · zusammen ${amount(exercise, mine.sumOf { it.actual })}"
+                                "Heute ${mine.size} × · zusammen ${amountIn(prescription.measure, mine.sumOf { it.actual })}"
                             },
                             style = EtaTheme.typography.caption,
                             color = EtaTheme.colors.textMuted,
                         )
                     }
                     EtaButton(
-                        "+ ${amount(exercise, target)}",
+                        "+ ${amountIn(prescription.measure, target)}",
                         style = EtaButtonStyle.Secondary,
-                        onClick = {
-                            actions.logSet(exercise, DayType.GTG, -1, target, target, prescription.variant)
-                        },
+                        onClick = { actions.logSet(prescription, -1, target, target) },
                     )
                 }
             }

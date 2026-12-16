@@ -98,9 +98,52 @@ Exercise-specific choices that were not in the brief:
   first set is logged.
 - **A Maximaltag first set above the max becomes a benchmark** (`BenchmarkSource.MAX_DAY`).
   It does not reset the two-week test clock; only `START` and `TEST` benchmarks do.
-- **Progress** comes from `domain/progress/Progress.kt` (`assess`). It fits a
-  least-squares trend to the last 6 tests and treats a change under 3 % as a plateau.
-  If the trend is rising, it projects the date the goal will be reached.
+- **Progress** comes from `domain/progress/Progress.kt` (`assess`). It works on
+  real numbers, because pull-up tests on a band are compared as their estimated
+  equivalent without one. It fits a
+  least-squares trend to the last 6 tests and treats a change under 3 % (and under one
+  unit) as a plateau. If the trend is rising, it projects the date the goal will be
+  reached.
+
+### Variations (`domain/plan/Variations.kt`)
+
+The catalog `Variations.all` holds three kinds per exercise:
+
+- **HARDER:** a ladder ordered easy to hard, each rung with a `fromMax`. The Krafttag
+  uses the hardest rung that is switched on and that the max has reached
+  (`strengthVariation`).
+- **ACCESSORY:** movements for other muscle groups. On Volumen- and Krafttag each
+  exercise gets one *Ergänzung* of 2 sets after the main sets (`accessoryFor`, logged
+  as `DayType.ACCESSORY`). It rotates one step per training day, using
+  `PlanContext.trainingDaysBefore`, which counts distinct days with rotation sets
+  before today. Each exercise is offset by its ordinal. An Ergänzung can count in its
+  own unit (`Prescription.measure`), for example Dead Hang in seconds, so it is kept
+  out of the weekly volume chart.
+- **GRIP:** pull-up grips, rotated on the Volumentag. `gripFactor` scales the set size;
+  the wide grip is 0.8. The Maximaltag always uses the overhand grip so that the
+  values stay comparable.
+
+A variation's `id` is what `Settings.disabledVariations` stores, so ids must never be
+renamed. Variations that need equipment most people lack are `offByDefault`;
+currently that is the neutral grip.
+
+### Resistance bands (`domain/plan/Bands.kt`)
+
+- The user lists their bands as name plus help in kg (`Settings.bands`), together with
+  their body weight. Two bands can be used together (`bandSetups`).
+- A pull-up benchmark records the band it was done on (`Benchmark.assistKg` and
+  `assistLabel`, added in schema v2).
+- Strength is estimated with **Epley**: `(bodyweight − help) × (1 + reps/30)`
+  (`pullStrength`). `repsAt` turns that strength back into the reps possible with any
+  amount of help.
+- **Progression is automatic.** Each day type trains on the *lightest* setup that still
+  allows its target reps (`lightestSetupFor`; 6 for volume, 5 for strength, 4 for GtG).
+  As the strength grows, the choice moves to a lighter band.
+- Bands are used when fewer than 3 pull-ups are possible without help; on the
+  Volumentag they are used below 5. Without bands, the plan falls back to negatives.
+- The Maximaltag stays on the band of the last test, so that results compare.
+- These numbers are estimates for choosing a band, not measurements. A band helps
+  unevenly through the movement.
 
 ## Architecture
 
@@ -110,19 +153,24 @@ Package `com.example.etasports`, laid out like Eta:
   `dayOverview` (what a day holds), progress, the reminder schedule (`nextReminder`)
   and the update comparison. Room entities (`Benchmark`, `SetEntry`) live in
   `domain/model` with their annotations, as in Eta.
-- `data/local/SportsDatabase` uses Room 3, version 1, with schemas exported to
-  `app/schemas`. There is no session table: a day's training is its `SetEntry` rows.
+- `data/local/SportsDatabase` uses Room 3, with schemas exported to `app/schemas`.
+  Version 2 added `benchmarks.assistKg` and `assistLabel` (`MIGRATION_1_2`). A new
+  column with a SQL default needs a matching `@ColumnInfo(defaultValue = …)`, or Room's
+  validation fails on upgrade; compare against the exported JSON. There is no session table: a day's training is its `SetEntry` rows.
   Dates are stored as epoch days and moments as epoch milliseconds, so no converters
   are needed. A schema change needs a migration; never fall back to destructive
   migration.
 - `data/settings/SettingsStore` keeps the settings in SharedPreferences, because the
-  brightness has to be known before the first frame.
+  brightness has to be known before the first frame. Bands are encoded with the ASCII
+  unit and record separators (`encodeBands`).
 - `di/AppContainer` wires everything by hand, with no DI framework. The clock comes
   from the container.
 - `alarm/Reminders.kt` holds **one** alarm, always aimed at the next training or GtG
   reminder. It is re-aimed on app start, boot, every settings change, every new
   benchmark and every ring. The notification text is computed from the records at
-  ring time, through the same `dayOverview` the Heute tab uses.
+  ring time, through the same `dayOverview` the Heute tab uses. `DayOverview.context`
+  (`PlanContext`) carries everything a prescription needs besides the max, so always
+  prescribe through `overview.prescription(…)` and `overview.accessory(…)`.
 - `ui/` has one `AppViewModel` that feeds four tabs (Heute, Plan, Verlauf,
   Einstellungen) and the onboarding, which runs until `Settings.onboarded`. Charts are
   drawn on a hand-made `Canvas` (`ui/components/Charts.kt`).

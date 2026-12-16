@@ -20,8 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.Exercise
+import com.example.etasports.domain.plan.BandSetup
+import com.example.etasports.domain.plan.bandSetups
 import com.example.etasports.domain.settings.Settings
 import com.example.etasports.ui.components.AmountStepper
+import com.example.etasports.ui.components.BandPicker
 import com.example.etasports.ui.components.EtaButton
 import com.example.etasports.ui.components.EtaButtonStyle
 import com.example.etasports.ui.components.EtaProgressBar
@@ -31,24 +34,27 @@ import com.example.etasports.ui.components.EtaText
 import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.components.benchmarkInstruction
 import com.example.etasports.ui.root.SportsLogo
+import com.example.etasports.ui.settings.BandFields
 import com.example.etasports.ui.settings.GtgFields
+import com.example.etasports.ui.settings.ToggleRow
 import com.example.etasports.ui.settings.TrainingDayFields
 import com.example.etasports.ui.theme.EtaTheme
 
-private const val PAGES = 4
+private const val PAGES = 5
 
 /**
- * The first start: what the plan is, the first test of each exercise, the
- * training days, and the goals. Nothing is saved until "Los geht's" on the
+ * The first start: what the plan is, the equipment (bands, the bar's grips),
+ * the first test of each exercise, the training days, and the goals. Nothing is saved until "Los geht's" on the
  * last page, so leaving half-way leaves no half a setup behind.
  */
 @Composable
 fun OnboardingScreen(
     initial: Settings,
-    onFinish: (starts: Map<Exercise, Int>, settings: Settings) -> Unit,
+    onFinish: (starts: Map<Exercise, Int>, pullupBand: BandSetup, settings: Settings) -> Unit,
 ) {
     var page by remember { mutableIntStateOf(0) }
     var settings by remember { mutableStateOf(initial) }
+    var pullupBand by remember { mutableStateOf(BandSetup.NONE) }
     val starts = remember { mutableStateMapOf<Exercise, Int>().apply { Exercise.entries.forEach { put(it, it.defaultStart) } } }
 
     EtaScreen {
@@ -66,8 +72,32 @@ fun OnboardingScreen(
             ) {
                 when (page) {
                     0 -> Welcome()
-                    1 -> Starts(starts)
-                    2 -> {
+                    1 -> {
+                        Title("Deine Ausrüstung")
+                        Hint("Beides lässt sich später in den Einstellungen ändern.")
+                        val neutral = "grip_neutral" !in settings.disabledVariations
+                        ToggleRow(
+                            label = "Meine Klimmzugstange hat parallele Griffe (Neutralgriff)",
+                            checked = neutral,
+                            onToggle = { on ->
+                                settings = settings.copy(
+                                    disabledVariations = if (on) {
+                                        settings.disabledVariations - "grip_neutral"
+                                    } else {
+                                        settings.disabledVariations + "grip_neutral"
+                                    },
+                                )
+                            },
+                        )
+                        BandFields(settings, onChange = { settings = it })
+                    }
+                    2 -> Starts(
+                        starts = starts,
+                        setups = bandSetups(settings.bands),
+                        pullupBand = pullupBand,
+                        onBand = { pullupBand = it },
+                    )
+                    3 -> {
                         Title("Wann trainierst du?")
                         TrainingDayFields(settings, onChange = { settings = it })
                         GtgFields(settings, onChange = { settings = it })
@@ -101,10 +131,14 @@ fun OnboardingScreen(
                     EtaButton(
                         text = "Weiter",
                         onClick = { page++ },
-                        enabled = page != 2 || settings.trainingDays.isNotEmpty(),
+                        enabled = page != 3 || settings.trainingDays.isNotEmpty(),
                     )
                 } else {
-                    EtaButton("Los geht's", onClick = { onFinish(starts.toMap(), settings) })
+                    EtaButton("Los geht's", onClick = {
+                        // A band that was removed again since it was picked is no band.
+                        val band = pullupBand.takeIf { it in bandSetups(settings.bands) } ?: BandSetup.NONE
+                        onFinish(starts.toMap(), band, settings)
+                    })
                 }
             }
         }
@@ -131,7 +165,12 @@ private fun Welcome() {
 }
 
 @Composable
-private fun Starts(starts: MutableMap<Exercise, Int>) {
+private fun Starts(
+    starts: MutableMap<Exercise, Int>,
+    setups: List<BandSetup>,
+    pullupBand: BandSetup,
+    onBand: (BandSetup) -> Unit,
+) {
     Title("Dein Startwert")
     Hint("Mach jetzt von jeder Übung einen Testsatz — oder schätze, wenn du gerade nicht kannst. Der erste richtige Test kommt dann in zwei Wochen.")
     Exercise.entries.forEach { exercise ->
@@ -143,6 +182,9 @@ private fun Starts(starts: MutableMap<Exercise, Int>) {
                     style = EtaTheme.typography.caption,
                     color = EtaTheme.colors.textSecondary,
                 )
+                if (exercise == Exercise.PULLUPS) {
+                    BandPicker(setups, pullupBand, onSelect = onBand)
+                }
                 AmountStepper(exercise, starts.getValue(exercise), onChange = { starts[exercise] = it })
             }
         }

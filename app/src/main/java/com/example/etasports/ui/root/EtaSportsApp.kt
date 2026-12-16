@@ -70,7 +70,7 @@ fun EtaSportsApp(container: AppContainer) {
     if (!current.settings.onboarded) {
         OnboardingScreen(
             initial = current.settings,
-            onFinish = { starts, settings -> viewModel.finishOnboarding(starts, settings) },
+            onFinish = { starts, band, settings -> viewModel.finishOnboarding(starts, band, settings) },
         )
         return
     }

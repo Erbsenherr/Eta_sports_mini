@@ -5,6 +5,9 @@ import androidx.room3.Database
 import androidx.room3.Query
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import com.example.etasports.domain.model.Benchmark
 import com.example.etasports.domain.model.SetEntry
 import kotlinx.coroutines.flow.Flow
@@ -15,7 +18,7 @@ import kotlinx.coroutines.flow.Flow
  */
 @Database(
     entities = [Benchmark::class, SetEntry::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class SportsDatabase : RoomDatabase() {
@@ -23,6 +26,14 @@ abstract class SportsDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "eta_sports.db"
+    }
+}
+
+/** Version 2: the band a pull-up test was done on. Old tests were without one. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `assistKg` INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE `benchmarks` ADD COLUMN `assistLabel` TEXT NOT NULL DEFAULT ''")
     }
 }
 

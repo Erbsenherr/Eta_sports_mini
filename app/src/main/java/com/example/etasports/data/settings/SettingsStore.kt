@@ -3,6 +3,7 @@ package com.example.etasports.data.settings
 import android.content.Context
 import androidx.core.content.edit
 import com.example.etasports.domain.model.Exercise
+import com.example.etasports.domain.plan.Band
 import com.example.etasports.domain.settings.Brightness
 import com.example.etasports.domain.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,13 @@ class SettingsStore(context: Context) {
             brightness = prefs.getString(BRIGHTNESS, null)
                 ?.let { name -> Brightness.entries.firstOrNull { it.name == name } }
                 ?: defaults.brightness,
+            disabledVariations = prefs.getString(DISABLED, null)
+                ?.split(',')
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: defaults.disabledVariations,
+            bands = prefs.getString(BANDS, null)?.let(::decodeBands) ?: defaults.bands,
+            bodyWeightKg = prefs.getInt(BODY_WEIGHT, defaults.bodyWeightKg),
         )
     }
 
@@ -64,6 +72,9 @@ class SettingsStore(context: Context) {
             putBoolean(GTG_TRAINING_DAYS, settings.gtgOnTrainingDays)
             Exercise.entries.forEach { putInt(GOAL + it.name, settings.goalOf(it)) }
             putString(BRIGHTNESS, settings.brightness.name)
+            putString(DISABLED, settings.disabledVariations.sorted().joinToString(","))
+            putString(BANDS, encodeBands(settings.bands))
+            putInt(BODY_WEIGHT, settings.bodyWeightKg)
         }
     }
 
@@ -79,5 +90,22 @@ class SettingsStore(context: Context) {
         const val GTG_TRAINING_DAYS = "gtgOnTrainingDays"
         const val GOAL = "goal_"
         const val BRIGHTNESS = "brightness"
+        const val DISABLED = "disabledVariations"
+        const val BANDS = "bands"
+        const val BODY_WEIGHT = "bodyWeightKg"
     }
 }
+
+/** "Rot␟12␞Gelb␟7": unit and record separators, which no band name holds. */
+internal fun encodeBands(bands: List<Band>): String =
+    bands.joinToString(RECORD) { "${it.name}$UNIT${it.assistKg}" }
+
+internal fun decodeBands(text: String): List<Band> =
+    text.split(RECORD).mapNotNull { record ->
+        val parts = record.split(UNIT)
+        val kg = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+        Band(parts[0], kg)
+    }
+
+private const val RECORD = "\u001E"
+private const val UNIT = "\u001F"

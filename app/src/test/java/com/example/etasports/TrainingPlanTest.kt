@@ -57,7 +57,7 @@ class TrainingPlanTest {
     @Test
     fun `few pull-ups are trained with negatives`() {
         assertTrue(prescribe(Exercise.PULLUPS, DayType.VOLUME, 1).variant.startsWith("Negativ"))
-        assertEquals("Klimmzüge", prescribe(Exercise.PULLUPS, DayType.VOLUME, 5).variant)
+        assertEquals("Obergriff, schulterbreit", prescribe(Exercise.PULLUPS, DayType.VOLUME, 5).variant)
     }
 
     @Test

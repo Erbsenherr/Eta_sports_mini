@@ -90,7 +90,7 @@ class ReminderScheduler(
         when (kind) {
             ReminderKind.TRAINING -> {
                 val tests = overview.testsDue.joinToString { it.label }
-                val trained = overview.setsToday.any { it.dayType != DayType.GTG }
+                val trained = overview.trainedToday
                 if (!trained) {
                     show(
                         channel = CHANNEL_TRAINING,

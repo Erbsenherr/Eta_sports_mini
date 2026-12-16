@@ -15,6 +15,12 @@ import com.example.etasports.domain.model.DayType
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.plan.Prescription
 import com.example.etasports.domain.plan.TEST_INTERVAL_DAYS
+import com.example.etasports.domain.plan.VariationKind
+import com.example.etasports.domain.plan.bandSetups
+import com.example.etasports.domain.plan.enabledVariations
+import com.example.etasports.domain.plan.pullStrength
+import com.example.etasports.domain.plan.repsAt
+import com.example.etasports.domain.plan.rotate
 import com.example.etasports.domain.plan.nextDayType
 import com.example.etasports.ui.components.EtaSurface
 import com.example.etasports.ui.components.EtaText
@@ -43,6 +49,7 @@ fun PlanScreen(state: AppState, modifier: Modifier = Modifier) {
         EtaText("Plan", style = EtaTheme.typography.display)
         WeekCard(state)
         Exercise.entries.forEach { exercise -> ExercisePlanCard(state, exercise) }
+        if (state.settings.bands.isNotEmpty()) BandLadderCard(state)
         EtaSurface(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
                 EtaText("Das Prinzip", style = EtaTheme.typography.heading)
@@ -51,7 +58,10 @@ fun PlanScreen(state: AppState, modifier: Modifier = Modifier) {
                         "wechseln sich ab; ein ausgelassener Tag verschiebt die Reihe, statt sie zu überspringen. " +
                         "Grease the Groove ergänzt das über den Tag verteilt mit lockeren Sätzen. " +
                         "Alle $TEST_INTERVAL_DAYS Tage ein Testsatz — die Satzgrößen folgen dem neuen Maximum. " +
-                        "Ein Maximaltag, dessen erster Satz über dem Maximum liegt, zählt ebenfalls als neuer Wert.",
+                        "Ein Maximaltag, dessen erster Satz über dem Maximum liegt, zählt ebenfalls als neuer Wert. " +
+                        "Am Krafttag kommt die schwerste Variante dran, die dein Maximum erreicht hat; an Volumen- und " +
+                        "Krafttagen folgt eine Ergänzung für andere Muskeln, jedes Mal eine andere. Klimmzüge wechseln " +
+                        "am Volumentag den Griff. Welche Variationen vorkommen, legst du in den Einstellungen fest.",
                     style = EtaTheme.typography.body,
                     color = EtaTheme.colors.textSecondary,
                 )
@@ -64,7 +74,7 @@ fun PlanScreen(state: AppState, modifier: Modifier = Modifier) {
 @Composable
 private fun WeekCard(state: AppState) {
     val overview = state.overview
-    val trainedToday = overview.setsToday.any { it.dayType != DayType.GTG }
+    val trainedToday = overview.trainedToday
     EtaSurface(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
             EtaText("Die nächsten 7 Tage", style = EtaTheme.typography.heading)
@@ -104,8 +114,10 @@ private fun ExercisePlanCard(state: AppState, exercise: Exercise) {
     EtaSurface(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
             ExerciseTitle(exercise, trailing = "Ziel ${amount(exercise, state.settings.goalOf(exercise))}")
+            val band = overview.latest[exercise]?.takeIf { it.assistKg > 0 }
             EtaText(
-                "Aktuelles Maximum: ${amount(exercise, max)}",
+                "Aktuelles Maximum: ${amount(exercise, max)}" +
+                    if (band != null) " mit Band ${band.assistLabel} (ohne ≈ ${overview.pullupsWithoutBand})" else "",
                 style = EtaTheme.typography.bodyStrong,
             )
             EtaText(
@@ -119,6 +131,78 @@ private fun ExercisePlanCard(state: AppState, exercise: Exercise) {
             )
             (DayType.ROTATION + DayType.GTG).forEach { type ->
                 PrescriptionLine(overview.prescription(exercise, type))
+            }
+            val disabled = state.settings.disabledVariations
+            if (exercise == Exercise.PULLUPS) {
+                Rotation(
+                    title = "Griffe im Wechsel (Volumentag)",
+                    names = enabledVariations(exercise, VariationKind.GRIP, disabled).map { "${it.name} — ${it.focus}" },
+                    next = rotate(enabledVariations(exercise, VariationKind.GRIP, disabled), overview.context.trainingDaysBefore)
+                        ?.let { "${it.name} — ${it.focus}" },
+                )
+            }
+            Rotation(
+                title = "Ergänzungen im Wechsel",
+                names = enabledVariations(exercise, VariationKind.ACCESSORY, disabled).map { "${it.name} — ${it.focus}" },
+                next = overview.accessory(exercise, DayType.VOLUME)?.let { "${it.variant} — ${it.focus}" },
+            )
+        }
+    }
+}
+
+/** A rotation's members, the next one marked. */
+@Composable
+private fun Rotation(title: String, names: List<String>, next: String?) {
+    if (names.isEmpty()) return
+    Column {
+        EtaText(title, style = EtaTheme.typography.label, color = EtaTheme.colors.accent)
+        names.forEach { name ->
+            EtaText(
+                (if (name == next) "▸ " else "   ") + name,
+                style = if (name == next) EtaTheme.typography.bodyStrong else EtaTheme.typography.body,
+                color = if (name == next) EtaTheme.colors.textPrimary else EtaTheme.colors.textSecondary,
+            )
+        }
+    }
+}
+
+/**
+ * The bands: how many pull-ups the current strength gives on each, from the
+ * strongest help to none. The training band of the Volumentag is marked; as
+ * the strength grows the reps on every band grow, and the mark moves to a
+ * lighter one.
+ */
+@Composable
+private fun BandLadderCard(state: AppState) {
+    val ctx = state.overview.context
+    val max = state.overview.maxes.getValue(Exercise.PULLUPS)
+    val strength = pullStrength(max, ctx.pullupAssistKg, ctx.bodyWeightKg)
+    val training = state.overview.prescription(Exercise.PULLUPS, DayType.VOLUME).band
+    EtaSurface(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.sm)) {
+            ExerciseTitle(Exercise.PULLUPS, trailing = "${ctx.bodyWeightKg} kg Körpergewicht")
+            EtaText("Deine Bänder", style = EtaTheme.typography.heading)
+            EtaText(
+                "Geschätzt aus deinem letzten Test: so viele saubere Klimmzüge schaffst du mit jeder Kombination. " +
+                    "Trainiert wird mit der leichtesten Hilfe, die noch genug Wiederholungen hergibt.",
+                style = EtaTheme.typography.caption,
+                color = EtaTheme.colors.textSecondary,
+            )
+            bandSetups(state.settings.bands).sortedByDescending { it.assistKg }.forEach { setup ->
+                val reps = repsAt(strength, setup.assistKg, ctx.bodyWeightKg)
+                val marked = setup == training && !setup.isNone
+                Row {
+                    EtaText(
+                        (if (marked) "▸ " else "   ") + if (setup.isNone) "Ohne Band" else "${setup.label} (${setup.assistKg} kg)",
+                        style = if (marked) EtaTheme.typography.bodyStrong else EtaTheme.typography.body,
+                        modifier = Modifier.weight(1f),
+                    )
+                    EtaText(
+                        if (reps < 1) "noch keiner" else "≈ ${reps.toInt()} Wdh.",
+                        style = EtaTheme.typography.body,
+                        color = EtaTheme.colors.textSecondary,
+                    )
+                }
             }
         }
     }

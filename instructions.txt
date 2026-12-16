@@ -1,1 +1,5 @@
-also build a similar app logo design / start screen design as in the original eta app, but with a "sports_[mini]" subscript (not actually _[], but the same way it is in latex)
+Die app soll außerdem:
+	- Übungsvariationen berücksichtigen.
+		-darunter sowohl variationen die einfach schwieriger sind, aber auch variationen, die eher noch andere Muskelgruppen ansprechen. Diese sollen dann regelmäßig auch in den Plan einsortiert werden
+	- Resistance-bands für Klimmzüge berücksichtigen können. Man gibt an, welche man hat und die App berechnet daraufhin sinnvolle Progressionen
+		-auch klimmzüge gerne mit alternativen Griffen, wenn es das gibt.

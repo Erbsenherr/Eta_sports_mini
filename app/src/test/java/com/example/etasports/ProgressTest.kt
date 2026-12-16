@@ -24,7 +24,7 @@ class ProgressTest {
     fun `rising tests are progress, with a projected date for the goal`() {
         val a = assess(listOf(Point(0, 20), Point(14, 24), Point(28, 28)), 50)!!
         assertEquals(Verdict.IMPROVING, a.verdict)
-        assertEquals(4, a.delta)
+        assertEquals(4.0, a.delta!!, 1e-9)
         assertEquals(40, a.sinceStartPercent)
         assertEquals(2.0, a.perWeek!!, 1e-9)
         // 22 more at 2 per week: 11 weeks after the last test.

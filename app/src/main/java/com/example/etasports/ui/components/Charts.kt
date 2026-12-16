@@ -24,7 +24,7 @@ import com.example.etasports.ui.format.shortDate
 import com.example.etasports.ui.theme.EtaTheme
 
 /** One point of a line: a day, and the value measured on it. */
-data class ChartPoint(val epochDay: Long, val value: Int)
+data class ChartPoint(val epochDay: Long, val value: Float)
 
 /**
  * The benchmarks of one exercise over time: a line through the tests, its
@@ -48,8 +48,10 @@ fun LineChart(
         return
     }
     val sorted = points.sortedBy { it.epochDay }
-    val top = maxOf(sorted.maxOf { it.value }, goal ?: 0).coerceAtLeast(1)
+    val top = maxOf(sorted.maxOf { it.value }, (goal ?: 0).toFloat()).coerceAtLeast(1f)
     val ceiling = top * 1.1f
+    // Below zero only for pull-ups on a band, counted without: "not one yet".
+    val bottom = minOf(0f, sorted.minOf { it.value } * 1.1f)
     val firstDay = sorted.first().epochDay
     val span = (sorted.last().epochDay - firstDay).coerceAtLeast(1)
 
@@ -58,17 +60,20 @@ fun LineChart(
             val w = size.width
             val h = size.height
             fun x(day: Long) = if (sorted.size == 1) w / 2 else (day - firstDay) / span.toFloat() * w
-            fun y(value: Int) = h - value / ceiling * h
+            fun y(value: Float) = h - (value - bottom) / (ceiling - bottom) * h
 
             for (i in 0..3) {
                 val gy = h * i / 3f
                 drawLine(grid, Offset(0f, gy), Offset(w, gy), strokeWidth = 1.dp.toPx())
             }
+            if (bottom < 0f) {
+                drawLine(goalColor, Offset(0f, y(0f)), Offset(w, y(0f)), strokeWidth = 1.dp.toPx())
+            }
             if (goal != null) {
                 drawLine(
                     color = goalColor,
-                    start = Offset(0f, y(goal)),
-                    end = Offset(w, y(goal)),
+                    start = Offset(0f, y(goal.toFloat())),
+                    end = Offset(w, y(goal.toFloat())),
                     strokeWidth = 1.5.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
                 )

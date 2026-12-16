@@ -37,6 +37,8 @@ import com.example.etasports.ui.components.ExerciseTitle
 import com.example.etasports.ui.components.benchmarkInstruction
 import com.example.etasports.ui.root.SportsLogo
 import com.example.etasports.ui.settings.BandFields
+import com.example.etasports.ui.settings.BodyWeightField
+import com.example.etasports.ui.settings.DumbbellFields
 import com.example.etasports.ui.settings.GtgFields
 import com.example.etasports.ui.settings.ToggleRow
 import com.example.etasports.ui.settings.TrainingDayFields
@@ -82,7 +84,7 @@ fun OnboardingScreen(
                     0 -> Welcome()
                     1 -> {
                         Title("Deine Ausrüstung")
-                        Hint("Beides lässt sich später in den Einstellungen ändern.")
+                        Hint("Alles lässt sich später in den Einstellungen ändern.")
                         val neutral = "grip_neutral" !in settings.disabledVariations
                         ToggleRow(
                             label = "Meine Klimmzugstange hat parallele Griffe (Neutralgriff)",
@@ -97,7 +99,11 @@ fun OnboardingScreen(
                                 )
                             },
                         )
+                        BodyWeightField(settings, onChange = { settings = it })
+                        Title("Klimmzug-Bänder")
                         BandFields(settings, onChange = { settings = it })
+                        Title("Kurzhanteln")
+                        DumbbellFields(settings, onChange = { settings = it })
                     }
                     2 -> Starts(starts = starts, setups = bandSetups(settings.bands))
                     3 -> {

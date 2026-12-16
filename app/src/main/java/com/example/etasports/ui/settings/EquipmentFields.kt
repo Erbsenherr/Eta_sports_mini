@@ -5,14 +5,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.etasports.domain.model.Exercise
 import com.example.etasports.domain.plan.BAND_PRESETS
 import com.example.etasports.domain.plan.Band
+import com.example.etasports.domain.plan.DUMBBELL_PRESETS
 import com.example.etasports.domain.plan.VariationKind
 import com.example.etasports.domain.plan.Variations
 import com.example.etasports.domain.settings.Settings
@@ -93,15 +99,6 @@ fun BandFields(settings: Settings, onChange: (Settings) -> Unit) {
             style = EtaTheme.typography.caption,
             color = EtaTheme.colors.textSecondary,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            EtaText("Körpergewicht", modifier = Modifier.weight(1f))
-            EtaStepper(
-                value = "${settings.bodyWeightKg} kg",
-                onDecrement = { onChange(settings.copy(bodyWeightKg = (settings.bodyWeightKg - 1).coerceAtLeast(30))) },
-                onIncrement = { onChange(settings.copy(bodyWeightKg = (settings.bodyWeightKg + 1).coerceAtMost(200))) },
-                valueWidth = 72.dp,
-            )
-        }
         settings.bands.forEachIndexed { index, band ->
             fun replace(next: Band) =
                 onChange(settings.copy(bands = settings.bands.toMutableList().also { it[index] = next }))
@@ -147,6 +144,81 @@ fun BandFields(settings: Settings, onChange: (Settings) -> Unit) {
                 selected = false,
                 onClick = { onChange(settings.copy(bands = settings.bands + Band("Band ${settings.bands.size + 1}", 15))) },
             )
+        }
+    }
+}
+
+/** The body weight, which turns a band's help or a dumbbell's weight into a share of the load. */
+@Composable
+fun BodyWeightField(settings: Settings, onChange: (Settings) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            EtaText("Körpergewicht")
+            EtaText(
+                "Für Bänder und Hanteln",
+                style = EtaTheme.typography.caption,
+                color = EtaTheme.colors.textMuted,
+            )
+        }
+        EtaStepper(
+            value = "${settings.bodyWeightKg} kg",
+            onDecrement = { onChange(settings.copy(bodyWeightKg = (settings.bodyWeightKg - 1).coerceAtLeast(30))) },
+            onIncrement = { onChange(settings.copy(bodyWeightKg = (settings.bodyWeightKg + 1).coerceAtMost(200))) },
+            valueWidth = 72.dp,
+        )
+    }
+}
+
+/**
+ * The dumbbells there are, by weight: those owned as chips that remove them
+ * on a tap, the common weights to add, and any other weight by stepper.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DumbbellFields(settings: Settings, onChange: (Settings) -> Unit) {
+    var custom by remember { mutableIntStateOf(7) }
+    fun add(kg: Int) = onChange(settings.copy(dumbbells = (settings.dumbbells + kg).distinct().sorted()))
+    Column(verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.md)) {
+        EtaText(
+            "Hast du Kurzhanteln? Dann bekommen die Squats am Krafttag Gewicht — Goblet Squats, Split Squats oder " +
+                "Pistols mit Hantel. Die App nimmt die schwerste, mit der du noch etwa 8 Wiederholungen schaffst, und " +
+                "geht von selbst zur nächsten, wenn du stärker wirst. Tests bleiben ohne Hantel.",
+            style = EtaTheme.typography.caption,
+            color = EtaTheme.colors.textSecondary,
+        )
+        if (settings.dumbbells.isNotEmpty()) {
+            EtaText("Deine Hanteln (antippen zum Entfernen)", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+            ) {
+                settings.dumbbells.forEach { kg ->
+                    EtaChip(
+                        text = "$kg kg ×",
+                        selected = true,
+                        onClick = { onChange(settings.copy(dumbbells = settings.dumbbells - kg)) },
+                    )
+                }
+            }
+        }
+        EtaText("Hantel hinzufügen", style = EtaTheme.typography.label, color = EtaTheme.colors.textMuted)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(EtaTheme.spacing.xs),
+        ) {
+            DUMBBELL_PRESETS.filter { it !in settings.dumbbells }.forEach { kg ->
+                EtaChip(text = "+ $kg kg", selected = false, onClick = { add(kg) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EtaStepper(
+                value = "$custom kg",
+                onDecrement = { custom = (custom - 1).coerceAtLeast(1) },
+                onIncrement = { custom = (custom + 1).coerceAtMost(60) },
+                valueWidth = 72.dp,
+            )
+            Spacer(Modifier.weight(1f))
+            EtaLink("Hinzufügen", onClick = { add(custom) })
         }
     }
 }

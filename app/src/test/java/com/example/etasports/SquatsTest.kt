@@ -148,3 +148,36 @@ class SquatsTest {
         assertEquals(2, o.testInput(Exercise.SQUATS).level)
     }
 }
+
+class DumbbellsTest {
+
+    @Test
+    fun `the heaviest dumbbell that still gives the target reps`() {
+        val choice = com.example.etasports.domain.plan.dumbbellFor(12, listOf(2, 4, 6, 8, 10), 75, 8)
+        assertEquals(6, choice?.kg)
+        assertTrue(choice!!.reps >= 8)
+        // Stronger, heavier.
+        val stronger = com.example.etasports.domain.plan.dumbbellFor(20, listOf(2, 4, 6, 8, 10), 75, 8)!!
+        assertTrue(stronger.kg > choice.kg)
+        // Too weak for even the lightest: none.
+        assertNull(com.example.etasports.domain.plan.dumbbellFor(4, listOf(2, 4), 75, 8))
+        assertNull(com.example.etasports.domain.plan.dumbbellFor(30, emptyList(), 75, 8))
+    }
+
+    @Test
+    fun `with dumbbells the krafttag loads the current stage, without it practises the next`() {
+        val ctx = PlanContext(squatLevel = 1, ankleCm = 12, dumbbells = listOf(4, 6, 8))
+        val loaded = prescribe(Exercise.SQUATS, DayType.STRENGTH, 12, ctx)
+        assertEquals("Bulgarian Split Squats mit Hantel (6 kg)", loaded.variant)
+        val bare = prescribe(Exercise.SQUATS, DayType.STRENGTH, 12, ctx.copy(dumbbells = emptyList()))
+        assertEquals(SQUAT_LADDER[2].name, bare.variant)
+        // The volume stays without.
+        assertEquals(SQUAT_LADDER[1].name, prescribe(Exercise.SQUATS, DayType.VOLUME, 12, ctx).variant)
+    }
+
+    @Test
+    fun `the counterweight stage names the dumbbell`() {
+        val ctx = PlanContext(squatLevel = 5, ankleCm = 12, dumbbells = listOf(1, 4, 10))
+        assertTrue(prescribe(Exercise.SQUATS, DayType.VOLUME, 3, ctx).variant.contains("4-kg-Hantel"))
+    }
+}

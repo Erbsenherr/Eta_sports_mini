@@ -107,6 +107,7 @@ fun dayOverview(
         ankleCm = ankle?.weaker() ?: -1,
         ankleWeaker = ankle?.weakerSide(),
         maintain = settings.maintain,
+        dumbbells = settings.dumbbells,
     )
     return DayOverview(
         epochDay = epochDay,

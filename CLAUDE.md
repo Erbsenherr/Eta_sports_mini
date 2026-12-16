@@ -126,6 +126,15 @@ The user's goal is the pistol squat, and their left ankle limits it.
 - **Tests by side.** `Exercise.perSide` exercises store the left side in `value` and the
   right side in `rightValue`. `Benchmark.weaker()` is the value that counts. Maximaltag
   sets never become benchmarks for them, because a set says nothing about the other side.
+- **Dumbbells** (`domain/plan/Dumbbells.kt`, `Settings.dumbbells`, a list of kg).
+  - The Krafttag loads the *current* stage instead of practising the next one. This
+    applies only where `SquatLevel.loadedName` says a dumbbell fits, which excludes the
+    assisted, counterweight and negative stages.
+  - `dumbbellFor` picks the heaviest dumbbell that still gives 8 reps (5 on the pistol),
+    using Epley with 85 % of body weight as the moved mass. As the max grows, the choice
+    moves to a heavier dumbbell.
+  - The counterweight stage names the dumbbell to hold (`counterweightOf`).
+  - Tests and the Volumentag stay without weight.
 - `progressValue` (`domain/progress/ProgressValue.kt`) turns any benchmark into its
   goal's unit. Use it for anything that compares or charts tests.
 

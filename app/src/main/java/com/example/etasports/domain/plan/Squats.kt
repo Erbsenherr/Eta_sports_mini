@@ -21,6 +21,8 @@ data class SquatLevel(
     val advanceAt: Int,
     val perLeg: Boolean = true,
     val needsDepth: Boolean = false,
+    /** What the stage is called with a dumbbell, where one fits the movement; null where it does not. */
+    val loadedName: String? = null,
 )
 
 /**
@@ -31,14 +33,14 @@ data class SquatLevel(
  * that leaves strength to spare for the next.
  */
 val SQUAT_LADDER = listOf(
-    SquatLevel(0, "Kniebeugen", "Beidbeinig, Füße schulterbreit, so tief es sauber geht, Fersen am Boden.", advanceAt = 30, perLeg = false),
-    SquatLevel(1, "Bulgarian Split Squats", "Hinterer Fuß auf Stuhl oder Bank, vorderes Knie darf über die Zehen.", advanceAt = 12),
-    SquatLevel(2, "Pistol auf hohe Box", "Auf einem Bein auf eine Box in Kniehöhe setzen und wieder aufstehen, anderes Bein vorgestreckt.", advanceAt = 10),
-    SquatLevel(3, "Pistol auf niedrige Box", "Wie zuvor, Box etwa 30 cm hoch.", advanceAt = 8, needsDepth = true),
+    SquatLevel(0, "Kniebeugen", "Beidbeinig, Füße schulterbreit, so tief es sauber geht, Fersen am Boden.", advanceAt = 30, perLeg = false, loadedName = "Goblet Squats"),
+    SquatLevel(1, "Bulgarian Split Squats", "Hinterer Fuß auf Stuhl oder Bank, vorderes Knie darf über die Zehen.", advanceAt = 12, loadedName = "Bulgarian Split Squats mit Hantel"),
+    SquatLevel(2, "Pistol auf hohe Box", "Auf einem Bein auf eine Box in Kniehöhe setzen und wieder aufstehen, anderes Bein vorgestreckt.", advanceAt = 10, loadedName = "Pistol auf hohe Box mit Hantel"),
+    SquatLevel(3, "Pistol auf niedrige Box", "Wie zuvor, Box etwa 30 cm hoch.", advanceAt = 8, needsDepth = true, loadedName = "Pistol auf niedrige Box mit Hantel"),
     SquatLevel(4, "Gestützte Pistol", "Volle Tiefe, mit einer Hand an Türrahmen oder Stange — nur so viel ziehen wie nötig.", advanceAt = 8, needsDepth = true),
     SquatLevel(5, "Pistol mit Gegengewicht", "Volle Tiefe ohne Halt, ein Gewicht (2–5 kg) mit gestreckten Armen vor dem Körper.", advanceAt = 5, needsDepth = true),
     SquatLevel(6, "Negative Pistol", "Auf einem Bein langsam (3–5 s) ganz nach unten, mit beiden Beinen wieder hoch.", advanceAt = 5, needsDepth = true),
-    SquatLevel(7, "Pistol Squat", "Auf einem Bein ganz nach unten und ohne Hilfe wieder hoch.", advanceAt = Int.MAX_VALUE, needsDepth = true),
+    SquatLevel(7, "Pistol Squat", "Auf einem Bein ganz nach unten und ohne Hilfe wieder hoch.", advanceAt = Int.MAX_VALUE, needsDepth = true, loadedName = "Pistol Squats mit Hantel"),
 )
 
 val PISTOL_LEVEL: Int = SQUAT_LADDER.lastIndex
@@ -70,6 +72,9 @@ fun squatStanding(testedLevel: Int, reps: Int): SquatStanding {
     }
     return SquatStanding(l, reps.coerceAtLeast(0))
 }
+
+/** The stage held with a counterweight, whose name says which dumbbell. */
+const val COUNTERWEIGHT_LEVEL = 5
 
 /** What a stage just reached is begun with, before it is tested: a third of its goal. */
 private fun startRepsOf(level: SquatLevel): Int =
@@ -104,9 +109,18 @@ internal fun squats(dayType: DayType, max: Int, ctx: PlanContext): Prescription 
         ""
     }
     val sets = if (level.perLeg) 4 else 5
+    // The counterweight stage names the dumbbell to hold, wherever it is trained.
+    val counter = if (level.index == COUNTERWEIGHT_LEVEL) counterweightOf(ctx.dumbbells) else null
+    fun nameOf(l: SquatLevel) =
+        (if (l.index == COUNTERWEIGHT_LEVEL && counter != null) "Pistol mit $counter-kg-Hantel als Gegengewicht" else l.name) + heel(l)
+    // With dumbbells, the Krafttag loads the current stage, where a dumbbell fits it and one is light enough.
+    val loaded = level.loadedName?.let {
+        val target = if (level.index == PISTOL_LEVEL) DUMBBELL_PISTOL_REPS else DUMBBELL_TARGET_REPS
+        dumbbellFor(max, ctx.dumbbells, ctx.bodyWeightKg, target)
+    }
     return when (dayType) {
         DayType.VOLUME -> Prescription(
-            Exercise.SQUATS, dayType, level.name + heel(level),
+            Exercise.SQUATS, dayType, nameOf(level),
             sets = List(sets) { PlannedSet(share(max, 0.65)) },
             restSeconds = 90,
             note = level.howTo + heelNote,
@@ -115,7 +129,7 @@ internal fun squats(dayType: DayType, max: Int, ctx: PlanContext): Prescription 
         DayType.MAX -> {
             val next = SQUAT_LADDER.getOrNull(level.index + 1)
             Prescription(
-                Exercise.SQUATS, dayType, level.name + heel(level),
+                Exercise.SQUATS, dayType, nameOf(level),
                 sets = listOf(PlannedSet(max(1, max), nearFailure = true)) + List(2) { PlannedSet(share(max, 0.5)) },
                 restSeconds = 90,
                 note = "Erster Satz bis kurz vor dem Versagen, auf dem schwächeren Bein zuerst." +
@@ -125,9 +139,23 @@ internal fun squats(dayType: DayType, max: Int, ctx: PlanContext): Prescription 
         }
         DayType.STRENGTH -> {
             val next = SQUAT_LADDER.getOrNull(level.index + 1)
-            if (next != null) {
+            if (loaded != null) {
                 Prescription(
-                    Exercise.SQUATS, dayType, next.name + heel(next),
+                    Exercise.SQUATS, dayType, "${level.loadedName} (${loaded.kg} kg)" + heel(level),
+                    sets = List(4) { PlannedSet(loaded.reps) },
+                    restSeconds = 120,
+                    note = when {
+                        !level.perLeg -> "Hantel senkrecht vor der Brust (Goblet-Griff), Ellbogen zwischen die Knie. "
+                        level.index == PISTOL_LEVEL -> "Hantel mit gestreckten Armen vor dem Körper oder vor der Brust. "
+                        else -> "Hantel vor der Brust oder in der Hand auf der Seite des Standbeins. "
+                    } + "Schaffst du alle Sätze sauber, kommt mit dem nächsten Test die schwerere Hantel." +
+                        (next?.let { " Danach 1–2 Versuche der nächsten Stufe: ${it.name}." } ?: "") + heelNote,
+                    focus = "Kraft mit Hantel",
+                    perSide = level.perLeg,
+                )
+            } else if (next != null) {
+                Prescription(
+                    Exercise.SQUATS, dayType, nameOf(next),
                     sets = List(4) { PlannedSet(3) },
                     restSeconds = 120,
                     note = "Die nächste Stufe in wenigen, sauberen Wiederholungen — mit so viel Hilfe wie nötig " +

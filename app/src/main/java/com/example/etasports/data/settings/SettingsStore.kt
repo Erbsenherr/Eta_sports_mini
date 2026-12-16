@@ -57,6 +57,10 @@ class SettingsStore(context: Context) {
                 ?.plus(newlyOffByDefault())
                 ?: defaults.disabledVariations,
             bands = prefs.getString(BANDS, null)?.let(::decodeBands) ?: defaults.bands,
+            dumbbells = prefs.getString(DUMBBELLS, null)
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull() }
+                ?: defaults.dumbbells,
             bodyWeightKg = prefs.getInt(BODY_WEIGHT, defaults.bodyWeightKg),
             maintain = prefs.getString(MAINTAIN, null)
                 ?.split(',')
@@ -84,6 +88,7 @@ class SettingsStore(context: Context) {
             putString(BRIGHTNESS, settings.brightness.name)
             putString(DISABLED, settings.disabledVariations.sorted().joinToString(","))
             putString(BANDS, encodeBands(settings.bands))
+            putString(DUMBBELLS, settings.dumbbells.joinToString(","))
             putInt(BODY_WEIGHT, settings.bodyWeightKg)
             putString(SEEN, Variations.all.joinToString(",") { it.id })
             putString(MAINTAIN, settings.maintain.joinToString(",") { it.name })
@@ -116,6 +121,7 @@ class SettingsStore(context: Context) {
         const val BRIGHTNESS = "brightness"
         const val DISABLED = "disabledVariations"
         const val BANDS = "bands"
+        const val DUMBBELLS = "dumbbells"
         const val BODY_WEIGHT = "bodyWeightKg"
         const val SEEN = "seenVariations"
         const val MAINTAIN = "maintain"

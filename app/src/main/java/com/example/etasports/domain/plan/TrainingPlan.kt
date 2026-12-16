@@ -55,6 +55,8 @@ data class PlanContext(
     val ankleWeaker: Side? = null,
     /** Exercises whose goal is reached and whose level is only kept. */
     val maintain: Set<Exercise> = emptySet(),
+    /** The dumbbells there are, in kg; empty for none. */
+    val dumbbells: List<Int> = emptyList(),
 )
 
 /** How far a test lies apart from the last, as the plan says: every two weeks. */

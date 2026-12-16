@@ -47,6 +47,8 @@ data class Settings(
     val bands: List<Band> = emptyList(),
     /** Needed to turn a band's help into a share of the pull. */
     val bodyWeightKg: Int = 75,
+    /** The dumbbells the user has, in kg; empty for none. */
+    val dumbbells: List<Int> = emptyList(),
     /** Exercises whose goal is reached and whose level is only kept. */
     val maintain: Set<Exercise> = emptySet(),
     /** Per exercise, the goal last congratulated on, so the congratulation comes once. */

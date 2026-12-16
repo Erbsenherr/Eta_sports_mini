@@ -70,8 +70,12 @@ fun SettingsScreen(
         Card("Variationen") {
             VariationFields(settings, onChange = { next -> onChange { next } })
         }
-        Card("Klimmzug-Bänder") {
+        Card("Ausrüstung") {
+            BodyWeightField(settings, onChange = { next -> onChange { next } })
+            EtaText("Klimmzug-Bänder", style = EtaTheme.typography.label, color = EtaTheme.colors.accent)
             BandFields(settings, onChange = { next -> onChange { next } })
+            EtaText("Kurzhanteln", style = EtaTheme.typography.label, color = EtaTheme.colors.accent)
+            DumbbellFields(settings, onChange = { next -> onChange { next } })
         }
         Card("Ziele") {
             Exercise.entries.forEach { exercise ->
